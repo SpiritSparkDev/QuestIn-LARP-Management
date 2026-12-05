@@ -30,7 +30,7 @@ test('GET /app-settings requires no authentication and returns nulls when unset'
     const res = await fetch(`http://localhost:${port}/app-settings`);
     assert.equal(res.status, 200);
     const body = await res.json();
-    assert.deepEqual(body, { logoUrl: null, appTitle: null, eventName: null, quotaMbPerCharacter: 100, invitationTtlDays: 14, characterBrowsingEnabled: false, waitlistAutoPromote: true, waiverText: '', waiverVersion: 1, baseUrl: null, effectiveBaseUrl: 'http://localhost:3000', comingSoonEnabled: false, comingSoonMessage: '', comingSoonUntil: null, themeMode: 'light', colorScheme: 'sahara', customColors: null, pdfImportEnabled: false, pdfExportEnabled: false, tavernEnabled: false, lodgingEnabled: false, childrenEnabled: false, childrenCountCapacity: false, childrenAgeLimit: 16, funkeEnabled: false, funkeHomeservers: [], funkeOrigin: '', backgroundPreset: 'grunge', backgroundOpacity: 20, unpaidReminderDays: [], hasUploadedLogo: false, hasUploadedTicketBackground: false, hasUploadedBackgroundImage: false });
+    assert.deepEqual(body, { logoUrl: null, appTitle: null, eventName: null, quotaMbPerCharacter: 100, invitationTtlDays: 14, characterBrowsingEnabled: false, waitlistAutoPromote: true, waiverText: '', waiverVersion: 1, baseUrl: null, effectiveBaseUrl: 'http://localhost:3000', comingSoonEnabled: false, comingSoonMessage: '', comingSoonUntil: null, themeMode: 'light', colorScheme: 'sahara', customColors: null, pdfImportEnabled: false, pdfExportEnabled: false, tavernEnabled: false, lodgingEnabled: false, childrenEnabled: false, childrenCountCapacity: false, childrenAgeLimit: 16, funkeEnabled: false, funkeHomeservers: [], funkeOrigin: '', backgroundPreset: 'grunge', backgroundOpacity: 20, unpaidReminderDays: [], memberCountMode: 'all', hasUploadedLogo: false, hasUploadedTicketBackground: false, hasUploadedBackgroundImage: false });
   });
 });
 
@@ -67,6 +67,18 @@ test('unpaidReminderDays accepts up to 3 whole days and rejects everything else'
   });
 });
 
+test('memberCountMode accepts the three counters and rejects everything else', async () => {
+  await withTestServer(async (port) => {
+    const cookie = await makeUserAndSession('admin');
+    const put = (body) => fetch(`http://localhost:${port}/app-settings`, { method: 'PUT', headers: { 'Content-Type': 'application/json', Cookie: cookie }, body: JSON.stringify(body) });
+    for (const bad of ['confirmed', '', 1, null]) assert.equal((await put({ memberCountMode: bad })).status, 400);
+    assert.equal((await (await put({ memberCountMode: 'paid' })).json()).memberCountMode, 'paid');
+    // An unrelated save keeps it.
+    assert.equal((await (await put({ appTitle: 'X' })).json()).memberCountMode, 'paid');
+    assert.equal((await (await put({ memberCountMode: 'all' })).json()).memberCountMode, 'all');
+  });
+});
+
 test('backgroundOpacity accepts 0 to 100 and rejects everything else', async () => {
   await withTestServer(async (port) => {
     const cookie = await makeUserAndSession('admin');
@@ -93,7 +105,7 @@ test('PUT /app-settings saves and GET reflects it back, then update overwrites',
 
     const getRes = await fetch(`http://localhost:${port}/app-settings`);
     const getBody = await getRes.json();
-    assert.deepEqual(getBody, { logoUrl: 'https://example.com/logo.png', appTitle: 'P17 Check-In', eventName: 'P17/2027', quotaMbPerCharacter: 100, invitationTtlDays: 14, characterBrowsingEnabled: false, waitlistAutoPromote: true, waiverText: '', waiverVersion: 1, baseUrl: null, effectiveBaseUrl: 'http://localhost:3000', comingSoonEnabled: false, comingSoonMessage: '', comingSoonUntil: null, themeMode: 'light', colorScheme: 'sahara', customColors: null, pdfImportEnabled: false, pdfExportEnabled: false, tavernEnabled: false, lodgingEnabled: false, childrenEnabled: false, childrenCountCapacity: false, childrenAgeLimit: 16, funkeEnabled: false, funkeHomeservers: [], funkeOrigin: '', backgroundPreset: 'grunge', backgroundOpacity: 20, unpaidReminderDays: [], hasUploadedLogo: false, hasUploadedTicketBackground: false, hasUploadedBackgroundImage: false });
+    assert.deepEqual(getBody, { logoUrl: 'https://example.com/logo.png', appTitle: 'P17 Check-In', eventName: 'P17/2027', quotaMbPerCharacter: 100, invitationTtlDays: 14, characterBrowsingEnabled: false, waitlistAutoPromote: true, waiverText: '', waiverVersion: 1, baseUrl: null, effectiveBaseUrl: 'http://localhost:3000', comingSoonEnabled: false, comingSoonMessage: '', comingSoonUntil: null, themeMode: 'light', colorScheme: 'sahara', customColors: null, pdfImportEnabled: false, pdfExportEnabled: false, tavernEnabled: false, lodgingEnabled: false, childrenEnabled: false, childrenCountCapacity: false, childrenAgeLimit: 16, funkeEnabled: false, funkeHomeservers: [], funkeOrigin: '', backgroundPreset: 'grunge', backgroundOpacity: 20, unpaidReminderDays: [], memberCountMode: 'all', hasUploadedLogo: false, hasUploadedTicketBackground: false, hasUploadedBackgroundImage: false });
 
     // Second PUT overwrites the same row rather than inserting a new one.
     await fetch(`http://localhost:${port}/app-settings`, {

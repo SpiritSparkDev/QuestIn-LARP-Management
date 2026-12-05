@@ -70,6 +70,7 @@
               <select id="member-filter-registration">
                 <option value="">Egal</option>
                 <option value="registered">Angemeldet oder bestätigt (ohne Warteliste und abgesagt)</option>
+                <option value="paid">Bestätigt, ein- oder ausgecheckt (bezahlt)</option>
                 <option value="none">Nicht angemeldet</option>
                 <option value="pending">Angemeldet</option>
                 <option value="confirmed">Bestätigt (bezahlt)</option>
@@ -94,6 +95,7 @@
               </select>
               <label for="member-group-by">Gruppieren nach</label>
             </div>
+            <div class="member-counters" id="member-counters" role="group" aria-label="Mitglieder zählen und filtern"></div>
             <div class="member-filter-summary">
               <span class="sub" id="member-count"></span>
               <button type="button" id="member-filter-reset" class="btn-ghost btn-sm">Zurücksetzen</button>
@@ -281,6 +283,7 @@
     import { renderNscFields, collectNscFields } from '/js/nscFields.js';
     import { formatFieldValue } from '/js/formFields.js';
     import { suggestPriceGroup, PARTICIPATION_FIELDS } from '/js/priceGroupRules.js';
+    import { MEMBER_COUNTERS, registrationsMatch, countMembers } from '/js/memberCounts.js';
     import { renderFlagCards, collectFlagCards, bindFlagCards } from '/js/flagCards.js';
     import { renderExtrasPicker, collectExtras, wireExtrasTotal, extrasSummary } from '/js/extrasPicker.js';
     initSidebarToggle();
@@ -317,6 +320,8 @@
     let viewMembers = [];
     // Add-on "Kinder" (backend/registrations/children.js): badge, filter, sort, grouping and counter.
     let childrenEnabled = false;
+    // Einstellungen > "Mitgliederzahl": which counter is the headline number.
+    let memberCountMode = 'all';
     let prefs = { group: '', kind: '', event: '', registration: '', participation: '', sort: 'name', dir: 'asc', groupBy: '' };
     try {
       prefs = { ...prefs, ...(JSON.parse(localStorage.getItem(PREFS_KEY)) ?? {}) };
@@ -394,15 +399,7 @@
 
     // Anmeldestatus: for the chosen event, or -- without one -- over all of the person's registrations
     // ("Angemeldet oder bestätigt": any that is neither cancelled nor waitlisted, "Nicht angemeldet": none at all).
-    function memberMatchesRegistration(m) {
-      if (!prefs.registration) return true;
-      const regs = shownRegs(m);
-      switch (prefs.registration) {
-        case 'registered': return regs.some((r) => !['cancelled', 'waitlisted'].includes(r.status));
-        case 'none': return regs.length === 0;
-        default: return regs.some((r) => r.status === prefs.registration);
-      }
-    }
+    const memberMatchesRegistration = (m) => registrationsMatch(shownRegs(m), prefs.registration);
 
     // SC / NSC / Sonderrollen: the roles and flags that actually occur in the list.
     const participationFilter = document.getElementById('member-filter-participation');
@@ -454,17 +451,21 @@
       }
     }
 
-    function filteredAndSortedMembers() {
+    // Everything but the Anmeldestatus filter: the list the counters count over.
+    function membersBeforeRegistrationFilter() {
       const term = currentSearch.trim().toLowerCase();
-      const matching = viewMembers.filter((m) => {
+      return viewMembers.filter((m) => {
         if (prefs.group && m.group?.name !== prefs.group) return false;
         if (!memberMatchesKind(m)) return false;
-        if (!memberMatchesRegistration(m)) return false;
         if (!memberMatchesParticipation(m)) return false;
         if (!term) return true;
         if (/^#?\d+$/.test(term)) return String(m.memberNumber ?? '') === term.replace('#', '');
         return [m.name, m.firstName, m.lastName, m.nickname, m.email, m.group?.name, m.managedBy?.name, m.playGroup?.name].filter(Boolean).join(' ').toLowerCase().includes(term);
       });
+    }
+
+    function filteredAndSortedMembers() {
+      const matching = membersBeforeRegistrationFilter().filter(memberMatchesRegistration);
       const direction = prefs.dir === 'desc' ? -1 : 1;
       // Ties fall back to the name so the order is always stable and predictable.
       // Entries without a value (e.g. guests without an e-mail address) always
@@ -489,9 +490,20 @@
     function updateMemberSummary(shownMembers) {
       const shown = shownMembers.length;
       const filtersActive = Boolean(prefs.group || prefs.kind || prefs.event || prefs.registration || prefs.participation || currentSearch.trim());
+      // Counters: Alle / Angemeldet / Bestätigt over the list as filtered by everything but the
+      // Anmeldestatus (for the chosen event, if any). A click sets that filter.
+      const counts = countMembers(membersBeforeRegistrationFilter(), shownRegs);
+      document.getElementById('member-counters').innerHTML = MEMBER_COUNTERS.map((c) => {
+        const active = (prefs.registration || '') === c.filter;
+        const headline = c.key === memberCountMode;
+        return `<button type="button" class="member-counter${active ? ' active' : ''}${headline ? ' is-headline' : ''}" data-counter-filter="${c.filter}" aria-pressed="${active}"${headline ? ' title="Gilt laut Einstellungen als Mitgliederzahl"' : ''}><strong>${counts[c.key]}</strong> ${escapeHtml(c.label)}</button>`;
+      }).join('');
+      // Headline number: the counter chosen in the settings, over the whole tab.
+      const mode = MEMBER_COUNTERS.find((c) => c.key === memberCountMode) ?? MEMBER_COUNTERS[0];
+      const headlineCount = countMembers(viewMembers, shownRegs)[mode.key];
       document.getElementById('member-count').textContent = (filtersActive
         ? `${shown} von ${viewMembers.length} Mitgliedern`
-        : `${viewMembers.length} Mitglieder`) + childrenSummary(shownMembers);
+        : `${headlineCount} ${mode.noun}${mode.key === 'all' ? '' : ` (von ${viewMembers.length} Konten)`}`) + childrenSummary(shownMembers);
       document.getElementById('member-filter-reset').hidden = !filtersActive && prefs.sort === 'name' && prefs.dir === 'asc' && !prefs.groupBy;
       document.querySelectorAll('#member-list th[data-sort]').forEach((th) => {
         const active = th.dataset.sort === prefs.sort;
@@ -730,6 +742,14 @@
     });
     participationFilter.addEventListener('change', () => { prefs.participation = participationFilter.value; savePrefs(); renderMembers(); });
     registrationFilter.addEventListener('change', () => { prefs.registration = registrationFilter.value; savePrefs(); renderMembers(); });
+    document.getElementById('member-counters').addEventListener('click', (evt) => {
+      const btn = evt.target.closest('[data-counter-filter]');
+      if (!btn) return;
+      prefs.registration = btn.dataset.counterFilter;
+      registrationFilter.value = prefs.registration;
+      savePrefs();
+      renderMembers();
+    });
     sortSelect.addEventListener('change', () => {
       [prefs.sort, prefs.dir] = sortSelect.value.split(':');
       savePrefs();
@@ -1935,6 +1955,7 @@ Trotzdem setzen?`)) throw err;
       }
       lodgingEnabled = account.lodgingEnabled === true && ['admin', 'moderator'].includes(account.group.key);
       childrenEnabled = account.childrenEnabled === true;
+      memberCountMode = (await api.get('/app-settings').catch(() => ({}))).memberCountMode ?? 'all';
       if (childrenEnabled) {
         kindFilter.insertAdjacentHTML('beforeend', '<option value="children">Kinder</option><option value="adults">Ohne Kinder</option>');
         groupBySelect.insertAdjacentHTML('beforeend', '<option value="child">Kinder / Erwachsene</option>');

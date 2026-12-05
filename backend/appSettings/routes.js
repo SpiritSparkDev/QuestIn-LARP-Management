@@ -13,6 +13,9 @@ import { query } from '../db.js';
 import { sendComingSoonReminders } from '../comingSoon/notify.js';
 
 const ALLOWED_THEME_MODES = ['light', 'dark'];
+// Which counter of the Mitglieder list is "the" member count; kept in sync by
+// hand with MEMBER_COUNTERS in frontend/js/memberCounts.js.
+const MEMBER_COUNT_MODES = ['all', 'registered', 'paid'];
 const ALLOWED_BACKGROUND_PRESETS = ['none', 'custom', 'grunge', 'netz', 'halle', 'daten', 'marmor', 'nebel', 'metall', 'holz', 'glitzer'];
 const ALLOWED_COLOR_SCHEMES = [
   'sahara', 'ozean', 'wald', 'hoehle', 'horror',
@@ -60,7 +63,7 @@ router.put('/app-settings', requireAuth(requireAdminGroup(async ({ req, user }) 
   if (body === null) return { status: 400, body: { error: 'invalid JSON' } };
   const {
     logoUrl, appTitle, eventName, quotaMbPerCharacter, invitationTtlDays, characterBrowsingEnabled, waitlistAutoPromote,
-    waiverText, baseUrl, comingSoonEnabled, comingSoonMessage, comingSoonUntil, themeMode, colorScheme, customColors, pdfImportEnabled, pdfExportEnabled, tavernEnabled, lodgingEnabled, childrenEnabled, childrenCountCapacity, childrenAgeLimit, funkeEnabled, funkeHomeservers, funkeOrigin, backgroundPreset, backgroundOpacity, unpaidReminderDays,
+    waiverText, baseUrl, comingSoonEnabled, comingSoonMessage, comingSoonUntil, themeMode, colorScheme, customColors, pdfImportEnabled, pdfExportEnabled, tavernEnabled, lodgingEnabled, childrenEnabled, childrenCountCapacity, childrenAgeLimit, funkeEnabled, funkeHomeservers, funkeOrigin, backgroundPreset, backgroundOpacity, unpaidReminderDays, memberCountMode,
   } = body;
   if (waiverText !== undefined && typeof waiverText !== 'string') {
     return { status: 400, body: { error: 'waiverText must be a string' } };
@@ -82,6 +85,9 @@ router.put('/app-settings', requireAuth(requireAdminGroup(async ({ req, user }) 
   if (unpaidReminderDays !== undefined && !(Array.isArray(unpaidReminderDays) && unpaidReminderDays.length <= 3
     && unpaidReminderDays.every((d) => Number.isInteger(d) && d >= 1 && d <= 365))) {
     return { status: 400, body: { error: 'unpaidReminderDays must be a list of up to 3 whole numbers from 1 to 365' } };
+  }
+  if (memberCountMode !== undefined && !MEMBER_COUNT_MODES.includes(memberCountMode)) {
+    return { status: 400, body: { error: `memberCountMode must be one of: ${MEMBER_COUNT_MODES.join(', ')}` } };
   }
   if (characterBrowsingEnabled !== undefined && typeof characterBrowsingEnabled !== 'boolean') {
     return { status: 400, body: { error: 'characterBrowsingEnabled must be a boolean' } };
@@ -168,7 +174,7 @@ router.put('/app-settings', requireAuth(requireAdminGroup(async ({ req, user }) 
   const saved = await setAppSettings({
     logoUrl, appTitle, eventName, quotaMbPerCharacter, invitationTtlDays, characterBrowsingEnabled, waitlistAutoPromote, waiverText,
     baseUrl: baseUrl === undefined ? undefined : baseUrl.replace(/\/+$/, ''),
-    comingSoonEnabled, comingSoonMessage, comingSoonUntil, themeMode, colorScheme, customColors, pdfImportEnabled, pdfExportEnabled, tavernEnabled, lodgingEnabled, childrenEnabled, childrenCountCapacity, childrenAgeLimit, funkeEnabled, funkeHomeservers, funkeOrigin, backgroundPreset, backgroundOpacity, unpaidReminderDays,
+    comingSoonEnabled, comingSoonMessage, comingSoonUntil, themeMode, colorScheme, customColors, pdfImportEnabled, pdfExportEnabled, tavernEnabled, lodgingEnabled, childrenEnabled, childrenCountCapacity, childrenAgeLimit, funkeEnabled, funkeHomeservers, funkeOrigin, backgroundPreset, backgroundOpacity, unpaidReminderDays, memberCountMode,
   });
 
   // Fire-and-forget: sendComingSoonReminders never throws (own try/catch per

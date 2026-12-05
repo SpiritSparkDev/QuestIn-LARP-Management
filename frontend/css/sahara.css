@@ -4500,6 +4500,45 @@ dialog.member-dialog {
 
 .member-filter-summary .sub { margin-right: auto; }
 
+/* Mitglieder: Alle / Angemeldet / Bestätigt counters, each one a quick filter */
+.member-counters {
+  display: flex;
+  flex-wrap: wrap;
+  grid-column: 1 / -1;
+  gap: 8px;
+  padding-bottom: 10px;
+}
+
+.member-counter {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 6px 14px;
+  border: 1px solid var(--outline-variant);
+  border-radius: 999px;
+  background: var(--surface-container-lowest);
+  color: var(--on-surface-variant);
+  font: 600 13px "Manrope", sans-serif;
+  cursor: pointer;
+}
+
+.member-counter strong {
+  font-size: 16px;
+  color: var(--on-surface);
+}
+
+.member-counter:not(.active):hover { background: var(--surface-container-low); }
+
+.member-counter.is-headline { border-color: var(--primary); }
+
+.member-counter.active {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--on-primary);
+}
+
+.member-counter.active strong { color: inherit; }
+
 th.is-sortable {
   cursor: pointer;
   user-select: none;
@@ -5426,6 +5465,7 @@ dialog.mode-dialog input[type="password"], dialog.mode-dialog input[type="url"],
   .standalone-link a,
   .help-panel-link,
   .toggle-btn,
+  .member-counter,
   .tab-btn {
     min-height: 44px;
   }

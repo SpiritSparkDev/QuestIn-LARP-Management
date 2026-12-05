@@ -147,6 +147,22 @@
             </form>
           </div>
           <div class="card form-pad">
+            <h2>Mitgliederzahl</h2>
+            <p class="sub">
+              Unter „Mitglieder“ stehen immer drei Zähler: alle Konten, Angemeldete und
+              Bestätigte. Hier legst du fest, welcher davon als Mitgliederzahl über der
+              Liste steht. Konten ohne Anmeldung (Karteileichen, abgebrochene
+              Registrierungen) zählen nur bei „Alle Konten“ mit.
+            </p>
+            <select id="member-count-mode">
+              <option value="all">Alle Konten</option>
+              <option value="registered">Angemeldet (ohne Warteliste und abgesagt)</option>
+              <option value="paid">Bestätigt (bezahlt, auch ein- oder ausgecheckt)</option>
+            </select>
+            <label for="member-count-mode">Als Mitgliederzahl gilt</label>
+            <p class="settings-hint">Änderungen werden sofort gespeichert.</p>
+          </div>
+          <div class="card form-pad">
             <h2>Charaktere durchsuchen</h2>
             <p class="sub">
               Schaltet die öffentliche "Charaktere anderer Spieler
@@ -1134,10 +1150,24 @@
         document.getElementById("funke-origin").value = settings.funkeOrigin ?? "";
       }
 
+      const memberCountModeSelect = document.getElementById("member-count-mode");
+      memberCountModeSelect.addEventListener("change", async () => {
+        try {
+          await api.put("/app-settings", { memberCountMode: memberCountModeSelect.value });
+          memberCountModeSelect.dataset.saved = memberCountModeSelect.value;
+          notify("Gespeichert.", "success");
+        } catch (err) {
+          memberCountModeSelect.value = memberCountModeSelect.dataset.saved;
+          notify(err.message, "error");
+        }
+      });
+
       async function loadWaitlistSetting() {
         const settings = await api.get("/app-settings");
         document.getElementById("waitlist-auto-promote-toggle").checked =
           settings.waitlistAutoPromote;
+        memberCountModeSelect.value = settings.memberCountMode ?? "all";
+        memberCountModeSelect.dataset.saved = memberCountModeSelect.value;
       }
 
       const waiverForm = document.getElementById("waiver-form");
