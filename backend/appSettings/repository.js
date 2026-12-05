@@ -3,8 +3,8 @@ import { query } from '../db.js';
 export const DEFAULT_BASE_URL = 'http://localhost:3000';
 
 export async function getAppSettings() {
-  const { rows } = await query('SELECT logo_url, app_title, event_name, quota_mb_per_character, invitation_ttl_days, character_browsing_enabled, waitlist_auto_promote, waiver_text, waiver_version, base_url, coming_soon_enabled, coming_soon_message, coming_soon_until, theme_mode, color_scheme, custom_colors, pdf_import_enabled, pdf_export_enabled, tavern_enabled, lodging_enabled, children_enabled, children_count_capacity, children_age_limit, funke_enabled, funke_homeservers, funke_origin, background_preset, background_opacity, unpaid_reminder_days, logo_data IS NOT NULL AS has_uploaded_logo, ticket_bg_data IS NOT NULL AS has_uploaded_ticket_background, background_image_data IS NOT NULL AS has_uploaded_background_image FROM app_settings LIMIT 1');
-  if (rows.length === 0) return { logoUrl: null, appTitle: null, eventName: null, quotaMbPerCharacter: 100, invitationTtlDays: 14, characterBrowsingEnabled: false, waitlistAutoPromote: true, waiverText: '', waiverVersion: 1, baseUrl: null, effectiveBaseUrl: process.env.APP_BASE_URL || DEFAULT_BASE_URL, comingSoonEnabled: false, comingSoonMessage: '', comingSoonUntil: null, themeMode: 'light', colorScheme: 'sahara', customColors: null, pdfImportEnabled: false, pdfExportEnabled: false, tavernEnabled: false, lodgingEnabled: false, childrenEnabled: false, childrenCountCapacity: false, childrenAgeLimit: 16, funkeEnabled: false, funkeHomeservers: [], funkeOrigin: '', backgroundPreset: 'grunge', backgroundOpacity: 20, unpaidReminderDays: [], hasUploadedLogo: false, hasUploadedTicketBackground: false, hasUploadedBackgroundImage: false };
+  const { rows } = await query('SELECT logo_url, app_title, event_name, quota_mb_per_character, invitation_ttl_days, character_browsing_enabled, waitlist_auto_promote, waiver_text, waiver_version, base_url, coming_soon_enabled, coming_soon_message, coming_soon_until, theme_mode, color_scheme, custom_colors, pdf_import_enabled, pdf_export_enabled, tavern_enabled, lodging_enabled, children_enabled, children_count_capacity, children_age_limit, funke_enabled, funke_homeservers, funke_origin, background_preset, background_opacity, unpaid_reminder_days, member_count_mode, logo_data IS NOT NULL AS has_uploaded_logo, ticket_bg_data IS NOT NULL AS has_uploaded_ticket_background, background_image_data IS NOT NULL AS has_uploaded_background_image FROM app_settings LIMIT 1');
+  if (rows.length === 0) return { logoUrl: null, appTitle: null, eventName: null, quotaMbPerCharacter: 100, invitationTtlDays: 14, characterBrowsingEnabled: false, waitlistAutoPromote: true, waiverText: '', waiverVersion: 1, baseUrl: null, effectiveBaseUrl: process.env.APP_BASE_URL || DEFAULT_BASE_URL, comingSoonEnabled: false, comingSoonMessage: '', comingSoonUntil: null, themeMode: 'light', colorScheme: 'sahara', customColors: null, pdfImportEnabled: false, pdfExportEnabled: false, tavernEnabled: false, lodgingEnabled: false, childrenEnabled: false, childrenCountCapacity: false, childrenAgeLimit: 16, funkeEnabled: false, funkeHomeservers: [], funkeOrigin: '', backgroundPreset: 'grunge', backgroundOpacity: 20, unpaidReminderDays: [], memberCountMode: 'all', hasUploadedLogo: false, hasUploadedTicketBackground: false, hasUploadedBackgroundImage: false };
   return {
     logoUrl: rows[0].logo_url,
     appTitle: rows[0].app_title,
@@ -36,6 +36,7 @@ export async function getAppSettings() {
     backgroundPreset: rows[0].background_preset,
     backgroundOpacity: rows[0].background_opacity,
     unpaidReminderDays: rows[0].unpaid_reminder_days ?? [],
+    memberCountMode: rows[0].member_count_mode,
     hasUploadedLogo: rows[0].has_uploaded_logo,
     hasUploadedTicketBackground: rows[0].has_uploaded_ticket_background,
     hasUploadedBackgroundImage: rows[0].has_uploaded_background_image,
@@ -44,7 +45,7 @@ export async function getAppSettings() {
 
 export async function setAppSettings({
   logoUrl, appTitle, eventName, quotaMbPerCharacter, invitationTtlDays, characterBrowsingEnabled, waitlistAutoPromote,
-  waiverText, baseUrl, comingSoonEnabled, comingSoonMessage, comingSoonUntil, themeMode, colorScheme, customColors, pdfImportEnabled, pdfExportEnabled, tavernEnabled, lodgingEnabled, childrenEnabled, childrenCountCapacity, childrenAgeLimit, funkeEnabled, funkeHomeservers, funkeOrigin, backgroundPreset, backgroundOpacity, unpaidReminderDays,
+  waiverText, baseUrl, comingSoonEnabled, comingSoonMessage, comingSoonUntil, themeMode, colorScheme, customColors, pdfImportEnabled, pdfExportEnabled, tavernEnabled, lodgingEnabled, childrenEnabled, childrenCountCapacity, childrenAgeLimit, funkeEnabled, funkeHomeservers, funkeOrigin, backgroundPreset, backgroundOpacity, unpaidReminderDays, memberCountMode,
 }) {
   const id = await ensureSettingsRow();
   // Auto-bumps waiver_version whenever the text actually changes, so a
@@ -102,7 +103,8 @@ export async function setAppSettings({
        children_age_limit = COALESCE($30, children_age_limit),
        funke_enabled = COALESCE($31, funke_enabled),
        funke_homeservers = COALESCE($32, funke_homeservers),
-       funke_origin = COALESCE($33, funke_origin)
+       funke_origin = COALESCE($33, funke_origin),
+       member_count_mode = COALESCE($34, member_count_mode)
      WHERE id = $1`,
     [
       id, logoUrl ?? null, appTitle ?? null, eventName ?? null, quotaMbPerCharacter ?? null,
@@ -112,7 +114,7 @@ export async function setAppSettings({
       themeMode ?? null, colorScheme ?? null, customColorsProvided, customColorsValue,
       pdfImportEnabled ?? null, tavernEnabled ?? null, lodgingEnabled ?? null, backgroundPreset ?? null, backgroundOpacity ?? null, pdfExportEnabled ?? null, unpaidReminderDays ?? null,
       childrenEnabled ?? null, childrenCountCapacity ?? null, childrenAgeLimit ?? null,
-      funkeEnabled ?? null, funkeHomeservers ?? null, funkeOrigin ?? null,
+      funkeEnabled ?? null, funkeHomeservers ?? null, funkeOrigin ?? null, memberCountMode ?? null,
     ]
   );
   return getAppSettings();
