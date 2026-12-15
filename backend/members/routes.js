@@ -24,6 +24,7 @@ import { getAccountFieldSchema } from '../accountFieldSchema/repository.js';
 import { isValidEmail } from '../validation.js';
 import { ensureAccessToken, rotateAccessToken } from '../auth/accessTokens.js';
 import { activateInvitation } from '../invitations/activate.js';
+import { listMemberFieldValues } from './fieldColumns.js';
 
 export async function filterToAllowedFields(body, allowedFields) {
   const schemaKeys = (await getAccountFieldSchema()).map((f) => f.key);
@@ -49,6 +50,14 @@ router.get('/members', requireAuth(requireMenu('mitglieder')(async ({ req }) => 
   const { searchParams } = new URL(req.url, 'http://localhost');
   const includeDeactivated = searchParams.get('includeDeactivated') === 'true';
   return { status: 200, body: await listMembersAndInvitations(includeDeactivated) };
+})));
+
+// Extra columns for the list (OT, registration and character fields), only
+// as far as the viewer may see them -- see fieldColumns.js. Separate from
+// GET /members so the list itself stays light when no extra column is chosen.
+router.get('/members/columns', requireAuth(requireMenu('mitglieder')(async ({ user }) => {
+  const { rows } = await query('SELECT id FROM users');
+  return { status: 200, body: await listMemberFieldValues(user, rows.map((r) => r.id)) };
 })));
 
 // CSV export of (a selection of) the member list. Needs its own group
