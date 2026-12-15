@@ -117,3 +117,26 @@ test('character fields: only public ones, unless the viewer may override check-i
     assert.deepEqual(staffBody.values[player.userId].characters[character.id], { _name: 'Alrik', volk: 'Zwerg', geheimnis: 'Spion' });
   });
 });
+
+test('GET /members, GET and PATCH /members/:id only return the OT fields the viewer group may see', async () => {
+  await withTestServer(async (port) => {
+    const member = await makeUser('mitglied', { phone: '0456', medicalNotes: 'Asthma', address: 'Weg 1' });
+    const viewer = await makeUser(await makeGroup({ accountFields: ['phone'] }));
+    const get = async (path, init = {}) => (await fetch(`http://localhost:${port}${path}`, { ...init, headers: { Cookie: viewer.cookie, 'Content-Type': 'application/json' } })).json();
+
+    const listed = (await get('/members')).find((m) => m.id === member.userId);
+    assert.equal(listed.phone, '0456');
+    assert.equal(listed.medicalNotes, undefined);
+    assert.equal(listed.address, undefined);
+    assert.equal(listed.lastName, 'Test', 'structural fields stay');
+
+    const single = await get(`/members/${member.userId}`);
+    assert.equal(single.phone, '0456');
+    assert.equal(single.medicalNotes, undefined);
+
+    const patched = await get(`/members/${member.userId}`, { method: 'PATCH', body: JSON.stringify({ phone: '0789' }) });
+    assert.equal(patched.phone, '0789');
+    assert.equal(patched.medicalNotes, undefined);
+    assert.equal(patched.address, undefined);
+  });
+});
