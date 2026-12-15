@@ -4500,6 +4500,16 @@ dialog.member-dialog {
 
 .member-filter-summary .sub { margin-right: auto; }
 
+/* Member list: extra columns (picker) and the filter row under their headers. */
+.member-column-settings .column-menu-group { margin-top: 10px; }
+#extra-column-settings { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; }
+#extra-column-settings[hidden] { display: none; }
+#extra-column-search { max-width: 320px; }
+#extra-column-groups label[hidden] { display: none; }
+.member-col-filters th { padding-top: 0; font-weight: 400; }
+.member-col-filters input,
+.member-col-filters select { width: 100%; min-width: 110px; padding: 4px 8px; font-size: 13px; }
+
 th.is-sortable {
   cursor: pointer;
   user-select: none;

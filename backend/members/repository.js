@@ -20,8 +20,23 @@ const FROM_JOIN = `
   LEFT JOIN oauth_accounts discord_accounts ON discord_accounts.user_id = users.id AND discord_accounts.provider = 'discord'
 `;
 
+// Keys of the decrypted account blob (OT fields) on a member object. A symbol
+// key never ends up in a JSON response; limitAccountFields uses it.
+const ACCOUNT_FIELD_KEYS = Symbol('accountFieldKeys');
+
+// Drops the OT fields the viewer's group may not see (group accountFields), so
+// the API never hands out more than the page shows. Same rule as the edit dialog.
+export function limitAccountFields(member, viewer) {
+  if (!member) return member;
+  const allowed = new Set(viewer.group.accountFields ?? []);
+  const limited = { ...member };
+  for (const key of member[ACCOUNT_FIELD_KEYS] ?? []) if (!allowed.has(key)) delete limited[key];
+  return limited;
+}
+
 function decryptMember(row) {
-  return {
+  const accountData = decryptFieldBlob(row.account_data_enc);
+  const member = {
     id: row.id,
     // Permanent, unique number in order of account creation (migration 124).
     memberNumber: row.member_number,
@@ -43,8 +58,13 @@ function decryptMember(row) {
     isChild: row.is_child,
     group: { id: row.group_id, key: row.group_key, name: row.group_name },
     discordUsername: row.discord_username,
-    ...decryptFieldBlob(row.account_data_enc),
   };
+  // Account fields never overwrite the structural keys above.
+  const accountKeys = Object.keys(accountData).filter((key) => !(key in member));
+  for (const key of accountKeys) member[key] = accountData[key];
+  // Enumerable so object spreads keep it; JSON.stringify skips symbol keys.
+  member[ACCOUNT_FIELD_KEYS] = accountKeys;
+  return member;
 }
 
 export async function listMembers(includeDeactivated = false) {

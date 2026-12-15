@@ -5,7 +5,8 @@
 // including ones whose rows are re-rendered later by the page's own script.
 
 function labelTable(table) {
-  const headers = [...table.querySelectorAll('thead th')].map((th) => th.textContent.trim());
+  // Only the first header row: a second one (e.g. column filters) has no labels.
+  const headers = [...table.querySelectorAll('thead tr:first-child th')].map((th) => th.textContent.trim());
   table.querySelectorAll('tbody tr').forEach((row) => {
     [...row.children].forEach((cell, i) => {
       if (cell.colSpan > 1) return;

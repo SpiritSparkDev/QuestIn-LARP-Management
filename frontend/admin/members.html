@@ -114,8 +114,13 @@
           </div>
           <details id="column-settings" class="member-column-settings">
             <summary>Spalten ein- und ausblenden</summary>
-            <div id="column-checkboxes" class="checkbox-group"></div>
-            <p class="sub">Gilt nur für dich und wird in diesem Browser gespeichert.</p>
+            <div class="column-menu-group"><span class="column-menu-title">Tabelle</span><div id="column-checkboxes" class="checkbox-group"></div></div>
+            <div id="extra-column-settings" hidden>
+              <input type="search" id="extra-column-search" class="search" placeholder="Feld suchen …" aria-label="Felder durchsuchen">
+              <div id="extra-column-groups"></div>
+              <p class="sub">Anmelde- und IT-Infos zeigen eine Zeile pro Anmeldung (nur das gewählte Event, falls der Event-Filter gesetzt ist). Unter jeder Zusatzspalte kann gefiltert werden, „(leer)“ und „(nicht leer)“ gehen auch. <button type="button" id="extra-column-clear" class="btn-ghost btn-sm">Alle Zusatzspalten abwählen</button></p>
+            </div>
+            <p class="sub">Gilt nur für dich und wird in diesem Browser gespeichert. Es stehen nur Felder zur Wahl, die deine Rolle sehen darf.</p>
           </details>
           <div class="table-scroll">
           <table id="member-list">
@@ -131,6 +136,7 @@
                 <th data-sort="status" data-col="status">Status (Anmeldung)</th>
                 <th></th>
               </tr>
+              <tr id="member-col-filter-row" class="member-col-filters" hidden></tr>
             </thead>
             <tbody></tbody>
           </table>
@@ -283,6 +289,7 @@
     import { suggestPriceGroup, PARTICIPATION_FIELDS } from '/js/priceGroupRules.js';
     import { renderFlagCards, collectFlagCards, bindFlagCards } from '/js/flagCards.js';
     import { renderExtrasPicker, collectExtras, wireExtrasTotal, extrasSummary } from '/js/extrasPicker.js';
+    import { COLUMN_GROUPS, ACCOUNT_COLUMNS, cellLines, matchesFilter, filterOptions, sortKey, EMPTY_FILTER, NOT_EMPTY_FILTER } from '/js/memberColumns.js';
     initSidebarToggle();
 
     let accountSchema = [];
@@ -317,7 +324,7 @@
     let viewMembers = [];
     // Add-on "Kinder" (backend/registrations/children.js): badge, filter, sort, grouping and counter.
     let childrenEnabled = false;
-    let prefs = { group: '', kind: '', event: '', registration: '', participation: '', sort: 'name', dir: 'asc', groupBy: '' };
+    let prefs = { group: '', kind: '', event: '', registration: '', participation: '', sort: 'name', dir: 'asc', groupBy: '', colFilters: {} };
     try {
       prefs = { ...prefs, ...(JSON.parse(localStorage.getItem(PREFS_KEY)) ?? {}) };
     } catch {
@@ -352,6 +359,93 @@
         apply();
       });
       apply();
+    }
+
+    // ---- Extra columns (OT, registration and IT fields), see /js/memberColumns.js ----
+    // The server only offers fields the viewer may see; the choice is stored per
+    // account in this browser, in the order of the picker.
+    let extraColumnDefs = [...ACCOUNT_COLUMNS];
+    let extraColumnKey = '';
+    let selectedExtra = [];
+    let fieldValues = {};
+    let fieldValuesLoaded = false;
+    const selectedExtraColumns = () => extraColumnDefs.filter((c) => selectedExtra.includes(c.id));
+    const isExtraSort = (key) => key.includes(':');
+    const extraLines = (col, m) => cellLines(col, m, fieldValues[m.id], { shownRegs: shownRegs(m), eventChosen: Boolean(prefs.event) });
+    const activeColFilters = () => Object.entries(prefs.colFilters ?? {}).filter(([id, v]) => v && selectedExtra.includes(id));
+
+    function loadExtraSelection(userId) {
+      extraColumnKey = `memberExtraColumns:${userId}`;
+      try {
+        selectedExtra = JSON.parse(localStorage.getItem(extraColumnKey)) ?? [];
+      } catch {
+        selectedExtra = [];
+      }
+      if (!Array.isArray(selectedExtra)) selectedExtra = [];
+    }
+
+    async function loadFieldValues() {
+      const res = await api.get('/members/columns');
+      extraColumnDefs = [...ACCOUNT_COLUMNS, ...res.columns];
+      fieldValues = res.values ?? {};
+      fieldValuesLoaded = true;
+    }
+
+    function renderExtraColumnSettings() {
+      const box = document.getElementById('extra-column-groups');
+      document.getElementById('extra-column-settings').hidden = false;
+      box.innerHTML = COLUMN_GROUPS.map((g) => {
+        const cols = extraColumnDefs.filter((c) => c.source === g.source);
+        return `<div class="column-menu-group"><span class="column-menu-title">${escapeHtml(g.title)}</span><div class="checkbox-group">${cols.map((c) => `<label data-label-text="${escapeHtml(c.label.toLowerCase())}"><input type="checkbox" data-extra-column="${escapeHtml(c.id)}"${selectedExtra.includes(c.id) ? ' checked' : ''}> ${escapeHtml(c.label)}</label>`).join('')}</div></div>`;
+      }).join('');
+    }
+
+    function saveExtraSelection() {
+      try {
+        localStorage.setItem(extraColumnKey, JSON.stringify(selectedExtra));
+      } catch {
+        // Storage unavailable -- the choice just isn't remembered.
+      }
+    }
+
+    // Header cells and the filter row for the chosen extra columns.
+    function renderExtraHeader() {
+      const headRow = document.querySelector('#member-list thead tr');
+      headRow.querySelectorAll('th[data-extra]').forEach((th) => th.remove());
+      const actionsTh = headRow.lastElementChild;
+      const cols = selectedExtraColumns();
+      for (const c of cols) {
+        const th = document.createElement('th');
+        th.dataset.extra = '';
+        th.dataset.sort = c.id;
+        th.textContent = c.label;
+        headRow.insertBefore(th, actionsTh);
+      }
+      const filterRow = document.getElementById('member-col-filter-row');
+      filterRow.hidden = cols.length === 0;
+      const baseCells = [...headRow.children].filter((th) => !('extra' in th.dataset)).slice(0, -1)
+        .map((th) => `<th${th.dataset.col ? ` data-col="${escapeHtml(th.dataset.col)}"` : ''}></th>`).join('');
+      const filterCell = (c) => {
+        const value = prefs.colFilters?.[c.id] ?? '';
+        const options = filterOptions(c);
+        if (options) {
+          const opts = ['', ...options, EMPTY_FILTER, NOT_EMPTY_FILTER];
+          return `<th><select data-col-filter="${escapeHtml(c.id)}" aria-label="Filter: ${escapeHtml(c.label)}">${opts.map((o) => `<option value="${escapeHtml(o)}"${o === value ? ' selected' : ''}>${escapeHtml(o || 'Alle')}</option>`).join('')}</select></th>`;
+        }
+        return `<th><input type="search" list="member-col-filter-hints" data-col-filter="${escapeHtml(c.id)}" value="${escapeHtml(value)}" placeholder="Filter …" aria-label="Filter: ${escapeHtml(c.label)}"></th>`;
+      };
+      filterRow.innerHTML = `${baseCells}${cols.map(filterCell).join('')}<th><datalist id="member-col-filter-hints"><option value="${EMPTY_FILTER}"></option><option value="${NOT_EMPTY_FILTER}"></option></datalist></th>`;
+      refreshSortOptions();
+    }
+
+    function refreshSortOptions() {
+      sortSelect.querySelectorAll('option[data-extra]').forEach((o) => o.remove());
+      sortSelect.insertAdjacentHTML('beforeend', selectedExtraColumns().flatMap((c) => [
+        `<option data-extra value="${escapeHtml(c.id)}:asc">${escapeHtml(c.label)} (A–Z)</option>`,
+        `<option data-extra value="${escapeHtml(c.id)}:desc">${escapeHtml(c.label)} (Z–A)</option>`,
+      ]).join(''));
+      if (isExtraSort(prefs.sort) && !selectedExtra.includes(prefs.sort)) [prefs.sort, prefs.dir] = ['name', 'asc'];
+      sortSelect.value = `${prefs.sort}:${prefs.dir}`;
     }
 
     function savePrefs() {
@@ -439,6 +533,10 @@
     };
 
     function sortValue(m) {
+      if (isExtraSort(prefs.sort)) {
+        const col = extraColumnDefs.find((c) => c.id === prefs.sort);
+        return col ? sortKey(extraLines(col, m)) : '';
+      }
       switch (prefs.sort) {
         case 'email': return m.email ?? '';
         // Zero-padded so the plain string comparison below sorts numerically; invitations have none.
@@ -456,11 +554,16 @@
 
     function filteredAndSortedMembers() {
       const term = currentSearch.trim().toLowerCase();
+      const colFilters = activeColFilters();
       const matching = viewMembers.filter((m) => {
         if (prefs.group && m.group?.name !== prefs.group) return false;
         if (!memberMatchesKind(m)) return false;
         if (!memberMatchesRegistration(m)) return false;
         if (!memberMatchesParticipation(m)) return false;
+        for (const [id, value] of colFilters) {
+          const col = extraColumnDefs.find((c) => c.id === id);
+          if (col && !matchesFilter(col, extraLines(col, m), value)) return false;
+        }
         if (!term) return true;
         if (/^#?\d+$/.test(term)) return String(m.memberNumber ?? '') === term.replace('#', '');
         return [m.name, m.firstName, m.lastName, m.nickname, m.email, m.group?.name, m.managedBy?.name, m.playGroup?.name].filter(Boolean).join(' ').toLowerCase().includes(term);
@@ -488,7 +591,7 @@
 
     function updateMemberSummary(shownMembers) {
       const shown = shownMembers.length;
-      const filtersActive = Boolean(prefs.group || prefs.kind || prefs.event || prefs.registration || prefs.participation || currentSearch.trim());
+      const filtersActive = Boolean(prefs.group || prefs.kind || prefs.event || prefs.registration || prefs.participation || currentSearch.trim() || activeColFilters().length);
       document.getElementById('member-count').textContent = (filtersActive
         ? `${shown} von ${viewMembers.length} Mitgliedern`
         : `${viewMembers.length} Mitglieder`) + childrenSummary(shownMembers);
@@ -731,7 +834,8 @@
     participationFilter.addEventListener('change', () => { prefs.participation = participationFilter.value; savePrefs(); renderMembers(); });
     registrationFilter.addEventListener('change', () => { prefs.registration = registrationFilter.value; savePrefs(); renderMembers(); });
     sortSelect.addEventListener('change', () => {
-      [prefs.sort, prefs.dir] = sortSelect.value.split(':');
+      const cut = sortSelect.value.lastIndexOf(':');
+      [prefs.sort, prefs.dir] = [sortSelect.value.slice(0, cut), sortSelect.value.slice(cut + 1)];
       savePrefs();
       renderMembers();
     });
@@ -741,17 +845,55 @@
       savePrefs();
       renderMembers();
     });
-    document.querySelectorAll('#member-list th[data-sort]').forEach((th) => {
-      th.addEventListener('click', () => {
-        prefs.dir = prefs.sort === th.dataset.sort && prefs.dir === 'asc' ? 'desc' : 'asc';
-        prefs.sort = th.dataset.sort;
-        sortSelect.value = `${prefs.sort}:${prefs.dir}`;
-        savePrefs();
-        renderMembers();
+    document.querySelector('#member-list thead').addEventListener('click', (evt) => {
+      const th = evt.target.closest('th[data-sort]');
+      if (!th) return;
+      prefs.dir = prefs.sort === th.dataset.sort && prefs.dir === 'asc' ? 'desc' : 'asc';
+      prefs.sort = th.dataset.sort;
+      sortSelect.value = `${prefs.sort}:${prefs.dir}`;
+      savePrefs();
+      renderMembers();
+    });
+    // Column filters: typing keeps the focus (only the body is re-rendered).
+    const onColFilter = (evt) => {
+      const el = evt.target.closest('[data-col-filter]');
+      if (!el) return;
+      prefs.colFilters = { ...(prefs.colFilters ?? {}), [el.dataset.colFilter]: el.value };
+      if (!el.value) delete prefs.colFilters[el.dataset.colFilter];
+      savePrefs();
+      renderMembers();
+    };
+    document.getElementById('member-col-filter-row').addEventListener('input', onColFilter);
+    document.getElementById('member-col-filter-row').addEventListener('change', onColFilter);
+    document.getElementById('extra-column-groups').addEventListener('change', async (evt) => {
+      const box = evt.target.closest('[data-extra-column]');
+      if (!box) return;
+      const checked = new Set([...document.querySelectorAll('[data-extra-column]:checked')].map((b) => b.dataset.extraColumn));
+      const grew = checked.size > selectedExtra.length;
+      selectedExtra = extraColumnDefs.map((c) => c.id).filter((id) => checked.has(id));
+      saveExtraSelection();
+      // Values may be stale if no extra column was shown since the last reload.
+      if (grew) await loadFieldValues().catch((err) => notify(err.message, 'error'));
+      renderExtraHeader();
+      renderMembers();
+    });
+    document.getElementById('extra-column-search').addEventListener('input', (evt) => {
+      const term = evt.target.value.trim().toLowerCase();
+      document.querySelectorAll('#extra-column-groups label').forEach((label) => {
+        label.hidden = Boolean(term) && !label.dataset.labelText.includes(term);
       });
     });
+    document.getElementById('extra-column-clear').addEventListener('click', () => {
+      selectedExtra = [];
+      prefs.colFilters = {};
+      saveExtraSelection();
+      savePrefs();
+      renderExtraColumnSettings();
+      renderExtraHeader();
+      renderMembers();
+    });
     document.getElementById('member-filter-reset').addEventListener('click', () => {
-      prefs = { group: '', kind: '', event: '', registration: '', participation: '', sort: 'name', dir: 'asc', groupBy: '' };
+      prefs = { group: '', kind: '', event: '', registration: '', participation: '', sort: 'name', dir: 'asc', groupBy: '', colFilters: {} };
       groupBySelect.value = '';
       currentSearch = '';
       searchInput.value = '';
@@ -762,6 +904,7 @@
       refreshParticipationFilter();
       sortSelect.value = 'name:asc';
       savePrefs();
+      renderExtraHeader();
       renderMembers();
     });
 
@@ -873,11 +1016,17 @@
 
     async function loadMembers() {
       listBody.innerHTML = '<tr><td colspan="100%">Wird geladen …</td></tr>';
-      const members = await api.get(`/members${currentView === 'deactivated' ? '?includeDeactivated=true' : ''}`);
+      const [members] = await Promise.all([
+        api.get(`/members${currentView === 'deactivated' ? '?includeDeactivated=true' : ''}`),
+        // Field values only travel when an extra column is shown (or once for the picker).
+        (selectedExtra.length || !fieldValuesLoaded) ? loadFieldValues().catch(() => {}) : null,
+      ]);
       const visible = members.filter((m) => m.status === currentView);
 
       viewMembers = visible;
       refreshGroupFilterOptions();
+      renderExtraColumnSettings();
+      renderExtraHeader();
       renderMembers();
     }
 
@@ -991,8 +1140,19 @@
       await loadMembers();
     }
 
+    // One line per value; several lines (one per registration) line up with the Event column.
+    function extraCell(col, m) {
+      const lines = extraLines(col, m);
+      const html = lines.length > 1
+        ? lines.map((l) => `<div class="reg-line">${escapeHtml(l.text)}</div>`).join('')
+        : escapeHtml(lines[0]?.text ?? '');
+      return `<td data-label="${escapeHtml(col.label)}">${html}</td>`;
+    }
+
     function renderMembers() {
       const visible = filteredAndSortedMembers();
+      const extraCols = selectedExtraColumns();
+      const colCount = 9 + extraCols.length;
       const memberRow = (m) => {
         let statusCell;
         let actionsCell;
@@ -1036,15 +1196,16 @@
     <td data-col="participation">${participationCell(m)}</td>
     <td data-col="event">${renderEventCell(m)}</td>
     <td data-col="status">${statusCell}</td>
+    ${extraCols.map((c) => extraCell(c, m)).join('')}
     <td>${actionsCell}</td>
   </tr>`;
       };
       const groupRows = (g) => {
         const collapsed = collapsedGroups.has(g.key);
-        return `<tr class="member-group-row"><td colspan="9"><button type="button" class="member-group-toggle" data-group-toggle="${escapeHtml(g.key)}" aria-expanded="${collapsed ? 'false' : 'true'}"><span class="material-symbols-outlined" aria-hidden="true">${collapsed ? 'chevron_right' : 'expand_more'}</span>${escapeHtml(g.label)} <span class="sub">(${g.members.length})</span></button></td></tr>${collapsed ? '' : g.members.map(memberRow).join('')}`;
+        return `<tr class="member-group-row"><td colspan="${colCount}"><button type="button" class="member-group-toggle" data-group-toggle="${escapeHtml(g.key)}" aria-expanded="${collapsed ? 'false' : 'true'}"><span class="material-symbols-outlined" aria-hidden="true">${collapsed ? 'chevron_right' : 'expand_more'}</span>${escapeHtml(g.label)} <span class="sub">(${g.members.length})</span></button></td></tr>${collapsed ? '' : g.members.map(memberRow).join('')}`;
       };
       listBody.innerHTML = !visible.length
-        ? '<tr><td colspan="9" class="sub">Keine Mitglieder gefunden.</td></tr>'
+        ? `<tr><td colspan="${colCount}" class="sub">Keine Mitglieder gefunden.</td></tr>`
         : prefs.groupBy ? groupedMembers(visible).map(groupRows).join('') : visible.map(memberRow).join('');
 
       // Only what is still shown stays selected: changing filter or search clears the rest.
@@ -1949,6 +2110,7 @@ Trotzdem setzen?`)) throw err;
       document.getElementById('member-import').hidden = account.group.key !== 'admin';
       myUserId = account.id;
       initColumnSettings(account.id);
+      loadExtraSelection(account.id);
       accountSchema = await api.get('/account-schema');
       registrationSchema = await api.get('/registration-schema');
       if (childrenEnabled) childSchema = await api.get('/child-schema');
