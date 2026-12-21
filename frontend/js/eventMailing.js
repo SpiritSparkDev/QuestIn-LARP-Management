@@ -30,6 +30,7 @@ export function renderMailingPanel() {
         <textarea class="mail-source" rows="12" spellcheck="false" hidden aria-label="HTML-Quelltext"></textarea>
       </div>
       <p class="sub">Du kannst direkt schreiben oder über „&lt;/&gt; HTML" eigenen HTML-Code einfügen. Skripte und Formulare werden beim Senden entfernt.</p>
+      <p class="sub">Unter jede Rundmail wird automatisch ein persönlicher Link „Keine Rundmails mehr bekommen“ gesetzt (Widerspruch nach DSGVO). Wer ihn benutzt hat, wird bei künftigen Rundmails übersprungen.</p>
 
       <h4>Empfänger</h4>
       <label class="checkbox-row"><input type="checkbox" id="mailing-registered"> Alle Angemeldeten dieses Events anschreiben</label>
@@ -104,6 +105,7 @@ export function initEventMailing(panel) {
       if (r.registered || r.manual) parts.push(`(${r.registered} aus Anmeldungen, ${r.manual} manuell)`);
       let html = parts.join(' ');
       if (r.invalid.length) html += ` – <span class="error">ungültig: ${escapeHtml(r.invalid.slice(0, 5).join(', '))}</span>`;
+      if (r.optedOut) html += ` – ${r.optedOut} Adresse(n) haben Rundmails abbestellt und werden übersprungen`;
       if (r.withoutEmail) html += ` – ${r.withoutEmail} Anmeldung(en) ohne E-Mail-Adresse werden nicht erreicht`;
       if (r.total > r.max) html += ` – <span class="error">maximal ${r.max} pro Rundmail</span>`;
       $('#mailing-count').innerHTML = html;

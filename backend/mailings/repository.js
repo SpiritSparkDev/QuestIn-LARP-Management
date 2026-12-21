@@ -1,7 +1,8 @@
 import { query } from '../db.js';
 import { logger } from '../logger.js';
 import { isValidEmail } from '../validation.js';
-import { getTransporterAndFrom } from '../auth/mailer.js';
+import { getTransporterAndFrom, baseUrl } from '../auth/mailer.js';
+import { optoutTokensFor, optedOutEmails } from '../mailOptout/repository.js';
 
 export const MAILING_STATUSES = ['notified', 'pending', 'waitlisted', 'confirmed', 'checked_in', 'checked_out', 'cancelled'];
 export const MAILING_ROLES = ['sc', 'nsc', 'ticket', 'helfer', 'orga', 'hilfs_orga'];
@@ -59,12 +60,26 @@ export async function countRegistrationsWithoutEmail(eventId) {
   return rows[0].n;
 }
 
+// Addresses that objected to Rundmails (mail-optout.html) are left out and
+// only counted, so the orga sees how many it doesn't reach.
 export async function resolveRecipients(eventId, { includeRegistered, filter, manualEmails }) {
-  const registered = includeRegistered ? await registeredRecipients(eventId, filter) : [];
+  const registeredAll = includeRegistered ? await registeredRecipients(eventId, filter) : [];
   const { valid, invalid } = parseManualEmails(manualEmails);
-  const known = new Set(registered);
-  const manual = [...new Set(valid)].filter((e) => !known.has(e));
-  return { registered, manual, invalid, all: [...registered, ...manual] };
+  const known = new Set(registeredAll);
+  const manualAll = [...new Set(valid)].filter((e) => !known.has(e));
+  const optedOut = await optedOutEmails([...registeredAll, ...manualAll]);
+  const registered = registeredAll.filter((e) => !optedOut.has(e));
+  const manual = manualAll.filter((e) => !optedOut.has(e));
+  return { registered, manual, invalid, optedOut: optedOut.size, all: [...registered, ...manual] };
+}
+
+// The personal objection link at the end of every Rundmail (GDPR Art. 21),
+// also as List-Unsubscribe header so mail apps show their own button.
+export function optoutFooter(url) {
+  return {
+    html: `<hr style="border:none;border-top:1px solid #ddd;margin:24px 0 8px;"><p style="font-size:12px;color:#666;">Du möchtest keine Rundmails mehr von uns bekommen? <a href="${url}">Hier abbestellen</a>.</p>`,
+    text: `\n\n--\nDu möchtest keine Rundmails mehr von uns bekommen? Hier abbestellen: ${url}`,
+  };
 }
 
 export async function createMailing({ eventId, sentBy, subject, bodyHtml, recipients, filter, testOnly }) {
@@ -99,10 +114,16 @@ export function startSending(mailingId, { recipients, subject, bodyHtml }) {
       const { transporter, from } = await getTransporterAndFrom();
       const html = cleanMailHtml(bodyHtml);
       const text = htmlToText(html);
+      const base = await baseUrl();
+      const tokens = await optoutTokensFor(recipients);
       for (const to of recipients) {
         try {
+          const url = `${base}/mail-optout.html?token=${tokens.get(to.toLowerCase())}`;
+          const footer = optoutFooter(url);
           // Test-Modus people live on an undeliverable domain -- skip, as the system mails do.
-          if (!to.endsWith('@test.invalid')) await transporter.sendMail({ to, from, subject, html, text });
+          if (!to.endsWith('@test.invalid')) {
+            await transporter.sendMail({ to, from, subject, html: html + footer.html, text: text + footer.text, list: { unsubscribe: url } });
+          }
           sent += 1;
         } catch (err) {
           failed.push(to);

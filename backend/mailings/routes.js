@@ -33,7 +33,7 @@ router.post('/events/:id/mailing/preview', requireAuth(requireMenu('events')(wit
   return {
     status: 200,
     body: {
-      registered: r.registered.length, manual: r.manual.length, invalid: r.invalid, total: r.all.length,
+      registered: r.registered.length, manual: r.manual.length, invalid: r.invalid, optedOut: r.optedOut, total: r.all.length,
       withoutEmail: await countRegistrationsWithoutEmail(event.id), max: MAX_RECIPIENTS,
     },
   };
