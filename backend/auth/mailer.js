@@ -235,11 +235,14 @@ export async function sendGuestTicketEmail(to, { eventName, paymentToken, userId
   return deliver(transporter, from, to, rendered);
 }
 
-export async function sendPaymentReceivedEmail(to, { eventName, url, userId }) {
+// forName: the mail goes to whoever manages the person (no own address), so the text names them.
+export async function sendPaymentReceivedEmail(to, { eventName, url, userId, forName = null }) {
   const { transporter, from } = await getTransporterAndFrom();
   const rendered = await renderSlotEmail('payment_received', () => ({
-    subject: `Zahlung eingegangen: ${eventName}`,
-    body: `Wir haben deine Zahlung für "${eventName}" erhalten, danke! Dein Ticket findest du hier: ${url}`,
+    subject: `Zahlung eingegangen: ${eventName}${forName ? ` (${forName})` : ''}`,
+    body: forName
+      ? `Wir haben die Zahlung für ${forName} zu "${eventName}" erhalten, danke! Das Ticket findest du in deinem Konto: ${url}`
+      : `Wir haben deine Zahlung für "${eventName}" erhalten, danke! Dein Ticket findest du hier: ${url}`,
   }), { userId, extra: { eventName, link: url } });
   return deliver(transporter, from, to, rendered);
 }

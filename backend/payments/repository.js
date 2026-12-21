@@ -174,21 +174,29 @@ export async function getRegistrationByPaymentToken(token) {
 // PAYMENT LOG: every new payment source (PayPal, a second Stripe flow, ...) must call logPaymentReceived
 // with its own `provider` once the payment is booked -- see docs/log-ereignisse.md.
 // "Zahlung eingegangen" mail with the way to the ticket. Fire-and-forget: a mail problem must never
-// undo or block a booked payment. People without an e-mail address (some guests, managed persons) get none.
+// undo or block a booked payment. A managed person without an own address (child, group member) gets
+// it at the address of whoever manages them; only people with neither (some guests) get none.
 function notifyPaymentReceived(eventId, userId) {
   (async () => {
     try {
       const { rows } = await query(
-        `SELECT u.email, u.is_guest, r.payment_token, r.payment_token_expires_at
-         FROM users u JOIN registrations r ON r.user_id = u.id AND r.event_id = $2 WHERE u.id = $1`,
+        `SELECT u.email, u.is_guest, u.first_name, u.last_name, u.nickname, r.payment_token, r.payment_token_expires_at, manager.email AS manager_email
+         FROM users u JOIN registrations r ON r.user_id = u.id AND r.event_id = $2
+         LEFT JOIN users manager ON manager.id = u.managed_by_user_id AND manager.deactivated_at IS NULL
+         WHERE u.id = $1`,
         [userId, eventId]
       );
       const row = rows[0];
-      if (!row?.email) return;
+      const to = row?.email || row?.manager_email;
+      if (!to) {
+        logger.info('payment-received mail not sent: no e-mail address', { eventId, userId });
+        return;
+      }
       const tokenValid = row.payment_token && new Date(row.payment_token_expires_at) > new Date();
       const base = await baseUrl();
-      const url = row.is_guest && tokenValid ? `${base}/guest-payment.html?token=${row.payment_token}` : `${base}/account.html#dashboard`;
-      await sendPaymentReceivedEmail(row.email, { eventName: (await getEvent(eventId))?.name ?? 'Event', url, userId });
+      const url = row.is_guest && row.email && tokenValid ? `${base}/guest-payment.html?token=${row.payment_token}` : `${base}/account.html#dashboard`;
+      const forName = row.email ? null : displayName({ firstName: row.first_name, lastName: row.last_name, nickname: row.nickname });
+      await sendPaymentReceivedEmail(to, { eventName: (await getEvent(eventId))?.name ?? 'Event', url, userId, forName });
     } catch (err) {
       logger.error('failed to send payment-received mail', { error: err.message, eventId, userId });
     }
