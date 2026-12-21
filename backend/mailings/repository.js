@@ -73,6 +73,22 @@ export async function resolveRecipients(eventId, { includeRegistered, filter, ma
   return { registered, manual, invalid, optedOut: optedOut.size, all: [...registered, ...manual] };
 }
 
+// {{abmeldeLink}} in a Rundmail puts the recipient's objection link right
+// there (also inside an href, which an editor may have percent-encoded).
+const OPTOUT_PLACEHOLDER = /\{\{\s*abmeldeLink\s*\}\}|%7B%7B\s*abmeldeLink\s*%7D%7D/gi;
+export const hasOptoutPlaceholder = (content) => new RegExp(OPTOUT_PLACEHOLDER.source, 'i').test(content ?? '');
+
+// The recipient's mail: the placeholder replaced by `url`, or -- without
+// one -- the link appended at the end, so a Rundmail never goes out without it.
+// The plain-text part loses a link's href, so it checks for itself.
+export function personalizeMailing({ html, text }, url) {
+  const footer = optoutFooter(url);
+  return {
+    html: hasOptoutPlaceholder(html) ? html.replace(OPTOUT_PLACEHOLDER, url) : html + footer.html,
+    text: hasOptoutPlaceholder(text) ? text.replace(OPTOUT_PLACEHOLDER, url) : text + footer.text,
+  };
+}
+
 // The personal objection link at the end of every Rundmail (GDPR Art. 21),
 // also as List-Unsubscribe header so mail apps show their own button.
 export function optoutFooter(url) {
@@ -119,10 +135,10 @@ export function startSending(mailingId, { recipients, subject, bodyHtml }) {
       for (const to of recipients) {
         try {
           const url = `${base}/mail-optout.html?token=${tokens.get(to.toLowerCase())}`;
-          const footer = optoutFooter(url);
+          const mail = personalizeMailing({ html, text }, url);
           // Test-Modus people live on an undeliverable domain -- skip, as the system mails do.
           if (!to.endsWith('@test.invalid')) {
-            await transporter.sendMail({ to, from, subject, html: html + footer.html, text: text + footer.text, list: { unsubscribe: url } });
+            await transporter.sendMail({ to, from, subject, html: mail.html, text: mail.text, list: { unsubscribe: url } });
           }
           sent += 1;
         } catch (err) {
