@@ -63,6 +63,7 @@ import './paymentSettings/routes.js';
 import './payments/routes.js';
 import './bankReconcile/routes.js';
 import './guestRegistrations/routes.js';
+import './guestAccountRequests/routes.js';
 import './comingSoon/routes.js';
 import './storageSettings/routes.js';
 import './emailTemplates/routes.js';

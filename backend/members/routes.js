@@ -19,6 +19,7 @@ import { createInvitation, regenerateToken, getInvitationById, listOpenInvitatio
 import { sendInvitationEmail, sendVerificationEmail, sendPasswordResetEmail, baseUrl } from '../auth/mailer.js';
 import { getAppSettings } from '../appSettings/repository.js';
 import { logger } from '../logger.js';
+import { createGuestConversion } from '../guestAccountRequests/conversion.js';
 import { query } from '../db.js';
 import { getAccountFieldSchema } from '../accountFieldSchema/repository.js';
 import { isValidEmail } from '../validation.js';
@@ -426,26 +427,21 @@ router.post('/members/invite', requireAuth(requireMenu('mitglieder')(async ({ re
 // the precondition. The invitation this creates carries `userId`, which
 // makes /auth/invite/redeem update the existing row in place instead of
 // inserting a new one (see backend/auth/invite.js).
-router.post('/members/:id/generate-conversion-link', requireAuth(requireMenu('mitglieder')(async ({ params, user }) => {
+//
+// The link is mailed to the guest right away (like /members/invite), unless
+// the caller sends { sendEmail: false } or the person has no e-mail address.
+router.post('/members/:id/generate-conversion-link', requireAuth(requireMenu('mitglieder')(async ({ req, params, user }) => {
+  const body = (await readJsonBody(req)) ?? {};
+  const shouldSendEmail = body.sendEmail !== false;
   const member = await getMember(params.id);
   if (!member) return { status: 404, body: { error: 'member not found' } };
   if (!member.isGuest) return { status: 400, body: { error: 'member is not a guest account' } };
 
-  const { invitationTtlDays } = await getAppSettings();
-  const invitation = await createInvitation({
-    userId: member.id,
-    email: member.email,
-    firstName: member.firstName,
-    lastName: member.lastName,
-    nickname: member.nickname,
-    groupId: member.group.id,
-    invitedBy: user.id,
-    ttlDays: invitationTtlDays,
-  });
+  const { invitation, emailSent } = await createGuestConversion(member, { invitedBy: user.id, sendEmail: shouldSendEmail });
 
-  await logAudit({ actorId: user.id, action: 'link.sent', subjectUserId: member.id, details: { kind: 'guest_conversion' } });
+  await logAudit({ actorId: user.id, action: 'link.sent', subjectUserId: member.id, details: { kind: 'guest_conversion', emailed: emailSent === true } });
   const link = `${await baseUrl()}/set-password.html?token=${invitation.token}`;
-  return { status: 201, body: { id: invitation.id, link } };
+  return { status: 201, body: { id: invitation.id, link, emailSent } };
 })));
 
 router.post('/members/invitations/:id/resend', requireAuth(requireMenu('mitglieder')(async ({ req, params, user }) => {

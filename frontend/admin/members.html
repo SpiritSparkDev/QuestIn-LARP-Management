@@ -1003,6 +1003,13 @@
         const guestBadge = m.managedBy
           ? ` <span class="badge badge-inactive" title="Wird von ${escapeHtml(m.managedBy.name)} verwaltet">Verwaltet von ${escapeHtml(m.managedBy.name)}</span>`
           : (m.isGuest ? ` <span class="badge badge-inactive">Direktanmeldung</span>` : '');
+        // "Ich möchte ein Konto" from the guest ticket page: shown until a conversion link is created.
+        const req = m.accountRequest;
+        const accountRequestNote = req
+          ? `<div class="sub"><span class="badge badge-active">Konto gewünscht</span> ${req.method === 'contact'
+            ? `Bitte kontaktieren: ${escapeHtml(req.contact)}`
+            : 'Mail mit Link ist nicht angekommen, bitte Link erneut erzeugen'} (${new Date(req.createdAt).toLocaleDateString('de-DE')})</div>`
+          : '';
         // Also for managed persons without an e-mail: the person enters it when redeeming the link.
         const conversionLinkBtn = m.isGuest
           ? `<button type="button" class="btn-sm btn-ghost btn-icon" data-generate-conversion-link="${m.id}" title="Konvertierungslink erzeugen" aria-label="Konvertierungslink erzeugen"><span class="material-symbols-outlined" aria-hidden="true">sync_alt</span></button>`
@@ -1030,7 +1037,7 @@
         return `<tr>
     <td>${selectable ? `<input type="checkbox" data-select="${m.id}" aria-label="Auswählen"${selected.has(m.id) ? ' checked' : ''}>` : ''}</td>
     <td data-col="number" class="sub">${m.memberNumber ?? '–'}</td>
-    <td data-col="name">${paidDot(m)}${escapeHtml(fullName(m))}${childBadge}${discordBadge}${m.email ? guestBadge : ''}</td>
+    <td data-col="name">${paidDot(m)}${escapeHtml(fullName(m))}${childBadge}${discordBadge}${m.email ? guestBadge : ''}${accountRequestNote}</td>
     <td data-col="email">${m.email ? escapeHtml(m.email) : guestBadge}</td>
     <td data-col="role">${escapeHtml(m.group?.name ?? '–')}</td>
     <td data-col="participation">${participationCell(m)}</td>
@@ -1846,11 +1853,13 @@ Trotzdem setzen?`)) throw err;
     }
 
     async function generateConversionLink(id) {
-      if (!confirm('Konvertierungslink wirklich erzeugen?')) return;
+      if (!confirm('Konvertierungslink erzeugen? Hat die Person eine E-Mail-Adresse, bekommt sie den Link direkt per Mail.')) return;
       try {
         const result = await api.post(`/members/${id}/generate-conversion-link`, {});
         showInviteLink(result.link);
-        notify('Konvertierungslink erzeugt.', 'success');
+        if (result.emailSent === true) notify('Konvertierungslink erzeugt und per E-Mail verschickt.', 'success');
+        else if (result.emailSent === false) notify('Konvertierungslink erzeugt, aber die E-Mail konnte nicht verschickt werden. Bitte den Link manuell weitergeben (Details im Versandprotokoll).', 'error');
+        else notify('Konvertierungslink erzeugt. Keine E-Mail-Adresse hinterlegt, bitte den Link manuell weitergeben.', 'success');
       } catch (err) {
         notify(err.message, 'error');
       }

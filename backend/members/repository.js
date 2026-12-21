@@ -4,6 +4,7 @@ import { getAccountFieldSchema } from '../accountFieldSchema/repository.js';
 import { encryptFieldBlob, decryptFieldBlob } from '../accountFields.js';
 import { sanitizeFieldValue } from '../richText.js';
 import { decryptFieldBlob as decryptRegistrationBlob } from '../registrationFields.js';
+import { listOpenAccountRequests } from '../guestAccountRequests/repository.js';
 
 const SELECT_COLUMNS = `
   users.id, users.email, users.first_name, users.last_name, users.nickname, users.email_verified, users.deactivated_at,
@@ -84,7 +85,14 @@ export async function listMembers(includeDeactivated = false) {
     const managerName = displayName({ firstName: r.first_name, lastName: r.last_name, nickname: r.nickname });
     return [r.user_id, { id: r.manager_id, name: r.group_name ? `${r.group_name} (${managerName})` : managerName }];
   }));
-  return members.map((m) => ({ ...m, registrations: byUser.get(m.id) ?? [], playGroup: playGroupByUser.get(m.id) ?? null }));
+  // Open "Ich möchte ein Konto" wishes from the guest ticket page (backend/guestAccountRequests).
+  const accountRequests = await listOpenAccountRequests(members.filter((m) => m.isGuest).map((m) => m.id));
+  return members.map((m) => ({
+    ...m,
+    registrations: byUser.get(m.id) ?? [],
+    playGroup: playGroupByUser.get(m.id) ?? null,
+    accountRequest: accountRequests.get(m.id) ?? null,
+  }));
 }
 
 export async function getMember(id) {

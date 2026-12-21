@@ -87,6 +87,7 @@ const ACTION_LABELS = {
   'link.sent': 'Link versendet',
   'invitation.activated': 'Einladung durch Admin aktiviert',
   'user.created_without_email': 'Mitglied ohne E-Mail angelegt',
+  'user.account_requested': 'Konto gewünscht (Direktanmeldung)',
   'user.email_changed': 'E-Mail-Adresse geändert',
   'members.export': 'Export Mitgliederliste',
   'members.merged': 'Konten zusammengeführt',
@@ -117,6 +118,7 @@ function describe(entry) {
   switch (entry.action) {
     case 'user.registered': return entry.subjectName ?? '';
     case 'invitation.activated': return `${d.email ?? ''}${who}`;
+    case 'user.account_requested': return `${d.method === 'email' ? (d.emailed ? 'Link per Mail' : 'Link per Mail, Versand fehlgeschlagen') : 'Kontakt durch Orga'}${who}`;
     case 'user.email_changed': return `${d.from ?? '(keine)'} → ${d.to}${who}`;
     case 'role.changed': return `${d.from} → ${d.to}${who}`;
     case 'character.created':
