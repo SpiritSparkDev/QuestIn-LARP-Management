@@ -14,7 +14,7 @@ const { seedGroups } = await import('../../db/seedGroups.js');
 await seedGroups();
 const { query, closePool } = await import('../../backend/db.js');
 const { createSession } = await import('../../backend/auth/sessions.js');
-const { cleanMailHtml, parseManualEmails, optoutFooter } = await import('../../backend/mailings/repository.js');
+const { cleanMailHtml, parseManualEmails, optoutFooter, personalizeMailing } = await import('../../backend/mailings/repository.js');
 
 const tag = crypto.randomUUID().slice(0, 8);
 
@@ -37,6 +37,17 @@ test('cleanMailHtml drops active content but keeps layout; parseManualEmails spl
   const { valid, invalid } = parseManualEmails('a@x.de, B@X.de;  kaputt\nc@y.de');
   assert.deepEqual(valid, ['a@x.de', 'b@x.de', 'c@y.de']);
   assert.deepEqual(invalid, ['kaputt']);
+
+  const url = 'https://x.de/mail-optout.html?token=T';
+  const placed = personalizeMailing({ html: '<p>Hi <a href="{{abmeldeLink}}">weg</a> %7B%7BabmeldeLink%7D%7D</p>', text: 'Hi {{ abmeldeLink }}' }, url);
+  assert.equal(placed.html, `<p>Hi <a href="${url}">weg</a> ${url}</p>`, 'placeholder replaced, nothing appended');
+  assert.equal(placed.text, `Hi ${url}`);
+  const appended = personalizeMailing({ html: '<p>Hi</p>', text: 'Hi' }, url);
+  assert.ok(appended.html.startsWith('<p>Hi</p>') && appended.html.includes(`href="${url}"`), 'without placeholder the link is appended');
+  assert.ok(appended.text.includes(url));
+  const linkOnly = personalizeMailing({ html: '<a href="{{abmeldeLink}}">weg</a>', text: 'weg' }, url);
+  assert.ok(!linkOnly.html.includes('<hr') && linkOnly.text.includes(url), 'text part gets the link even when only the html href had it');
+  assert.equal(cleanMailHtml('<a href="{{abmeldeLink}}">x</a>'), '<a href="{{abmeldeLink}}">x</a>');
 
   const footer = optoutFooter('https://x.de/mail-optout.html?token=T');
   assert.ok(footer.html.includes('href="https://x.de/mail-optout.html?token=T"'));

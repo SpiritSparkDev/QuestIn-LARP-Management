@@ -11,7 +11,7 @@ const TOOLS = [
   ['bold', 'format_bold', 'Fett'], ['italic', 'format_italic', 'Kursiv'], ['underline', 'format_underlined', 'Unterstrichen'],
   ['heading', 'title', 'Überschrift'], ['insertUnorderedList', 'format_list_bulleted', 'Aufzählung'],
   ['insertOrderedList', 'format_list_numbered', 'Nummerierte Liste'], ['link', 'link', 'Link einfügen'],
-  ['image', 'image', 'Bild per Adresse einfügen'], ['removeFormat', 'format_clear', 'Formatierung entfernen'],
+  ['image', 'image', 'Bild per Adresse einfügen'], ['optout', 'unsubscribe', 'Abmelde-Link einfügen'], ['removeFormat', 'format_clear', 'Formatierung entfernen'],
 ];
 
 export function renderMailingPanel() {
@@ -30,7 +30,7 @@ export function renderMailingPanel() {
         <textarea class="mail-source" rows="12" spellcheck="false" hidden aria-label="HTML-Quelltext"></textarea>
       </div>
       <p class="sub">Du kannst direkt schreiben oder über „&lt;/&gt; HTML" eigenen HTML-Code einfügen. Skripte und Formulare werden beim Senden entfernt.</p>
-      <p class="sub">Unter jede Rundmail wird automatisch ein persönlicher Link „Keine Rundmails mehr bekommen“ gesetzt (Widerspruch nach DSGVO). Wer ihn benutzt hat, wird bei künftigen Rundmails übersprungen.</p>
+      <p class="sub">Jede Rundmail enthält einen persönlichen Link „Keine Rundmails mehr bekommen“ (Widerspruch nach DSGVO). Mit dem Knopf <span class="material-symbols-outlined" aria-hidden="true" style="font-size:16px;vertical-align:middle;">unsubscribe</span> setzt du ihn als Baustein <code>{{abmeldeLink}}</code> an eine Stelle deiner Wahl, sonst wird er automatisch unten angehängt. Wer ihn benutzt hat, wird bei künftigen Rundmails übersprungen.</p>
 
       <h4>Empfänger</h4>
       <label class="checkbox-row"><input type="checkbox" id="mailing-registered"> Alle Angemeldeten dieses Events anschreiben</label>
@@ -73,12 +73,28 @@ export function initEventMailing(panel) {
     else { source.value = wysiwyg.innerHTML; source.hidden = false; wysiwyg.hidden = true; }
   }
 
+  // The {{abmeldeLink}} block: each recipient gets their own link there.
+  const OPTOUT_HTML = '<a href="{{abmeldeLink}}">Keine Rundmails mehr bekommen</a>';
+  function insertOptoutLink() {
+    if (sourceMode()) {
+      const start = source.selectionStart ?? source.value.length;
+      const end = source.selectionEnd ?? source.value.length;
+      source.value = source.value.slice(0, start) + OPTOUT_HTML + source.value.slice(end);
+      source.focus();
+      source.setSelectionRange(start + OPTOUT_HTML.length, start + OPTOUT_HTML.length);
+    } else {
+      wysiwyg.focus();
+      document.execCommand('insertHTML', false, OPTOUT_HTML);
+    }
+  }
+
   panel.addEventListener('mousedown', (e) => { if (e.target.closest('[data-mail-cmd]')) e.preventDefault(); });
   panel.addEventListener('click', (e) => {
     const btn = e.target.closest('[data-mail-cmd]');
     if (!btn) return;
     const cmd = btn.dataset.mailCmd;
     if (cmd === 'source') return toggleSource();
+    if (cmd === 'optout') return insertOptoutLink();
     if (sourceMode()) return;
     wysiwyg.focus();
     if (cmd === 'heading') document.execCommand('formatBlock', false, 'h3');
