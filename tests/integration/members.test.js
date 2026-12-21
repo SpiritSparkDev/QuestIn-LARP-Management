@@ -1023,6 +1023,10 @@ test('POST /members/:id/generate-conversion-link returns a redeemable set-passwo
     const body = await res.json();
     const token = new URL(body.link).searchParams.get('token');
     assert.ok(token);
+    // The guest gets the link by mail right away (jsonTransport in tests).
+    assert.equal(body.emailSent, true);
+    const { rows: logRows } = await query("SELECT slot FROM email_log WHERE to_address = $1", [guest.email]);
+    assert.deepEqual(logRows.map((r) => r.slot), ['invitation']);
 
     const { rows } = await query('SELECT user_id FROM invitations WHERE token = $1', [token]);
     assert.equal(rows[0].user_id, guest.id);
@@ -1035,6 +1039,28 @@ test('POST /members/:id/generate-conversion-link returns a redeemable set-passwo
     assert.equal(redeemRes.status, 200);
     const { rows: userRows } = await query('SELECT is_guest FROM users WHERE id = $1', [guest.id]);
     assert.equal(userRows[0].is_guest, false);
+  } finally {
+    server.close();
+  }
+});
+
+test('POST /members/:id/generate-conversion-link with sendEmail: false only returns the link', async () => {
+  const server = createServer().listen(0);
+  try {
+    const { port } = server.address();
+    const { cookie: adminCookie } = await makeUserAndSession('admin');
+    const guest = await makeGuest();
+    const res = await fetch(`http://localhost:${port}/members/${guest.id}/generate-conversion-link`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+      body: JSON.stringify({ sendEmail: false }),
+    });
+    assert.equal(res.status, 201);
+    const body = await res.json();
+    assert.ok(body.link);
+    assert.equal(body.emailSent, null);
+    const { rows } = await query('SELECT 1 FROM email_log WHERE to_address = $1', [guest.email]);
+    assert.equal(rows.length, 0);
   } finally {
     server.close();
   }

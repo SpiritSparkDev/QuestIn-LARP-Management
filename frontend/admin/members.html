@@ -1846,11 +1846,13 @@ Trotzdem setzen?`)) throw err;
     }
 
     async function generateConversionLink(id) {
-      if (!confirm('Konvertierungslink wirklich erzeugen?')) return;
+      if (!confirm('Konvertierungslink erzeugen? Hat die Person eine E-Mail-Adresse, bekommt sie den Link direkt per Mail.')) return;
       try {
         const result = await api.post(`/members/${id}/generate-conversion-link`, {});
         showInviteLink(result.link);
-        notify('Konvertierungslink erzeugt.', 'success');
+        if (result.emailSent === true) notify('Konvertierungslink erzeugt und per E-Mail verschickt.', 'success');
+        else if (result.emailSent === false) notify('Konvertierungslink erzeugt, aber die E-Mail konnte nicht verschickt werden. Bitte den Link manuell weitergeben (Details im Versandprotokoll).', 'error');
+        else notify('Konvertierungslink erzeugt. Keine E-Mail-Adresse hinterlegt, bitte den Link manuell weitergeben.', 'success');
       } catch (err) {
         notify(err.message, 'error');
       }

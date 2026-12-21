@@ -426,7 +426,12 @@ router.post('/members/invite', requireAuth(requireMenu('mitglieder')(async ({ re
 // the precondition. The invitation this creates carries `userId`, which
 // makes /auth/invite/redeem update the existing row in place instead of
 // inserting a new one (see backend/auth/invite.js).
-router.post('/members/:id/generate-conversion-link', requireAuth(requireMenu('mitglieder')(async ({ params, user }) => {
+//
+// The link is mailed to the guest right away (like /members/invite), unless
+// the caller sends { sendEmail: false } or the person has no e-mail address.
+router.post('/members/:id/generate-conversion-link', requireAuth(requireMenu('mitglieder')(async ({ req, params, user }) => {
+  const body = (await readJsonBody(req)) ?? {};
+  const shouldSendEmail = body.sendEmail !== false;
   const member = await getMember(params.id);
   if (!member) return { status: 404, body: { error: 'member not found' } };
   if (!member.isGuest) return { status: 400, body: { error: 'member is not a guest account' } };
@@ -443,9 +448,20 @@ router.post('/members/:id/generate-conversion-link', requireAuth(requireMenu('mi
     ttlDays: invitationTtlDays,
   });
 
-  await logAudit({ actorId: user.id, action: 'link.sent', subjectUserId: member.id, details: { kind: 'guest_conversion' } });
+  let emailSent = null;
+  if (shouldSendEmail && invitation.email) {
+    emailSent = true;
+    try {
+      await sendInvitationEmail(invitation.email, invitation.token, { account: invitation });
+    } catch (err) {
+      emailSent = false;
+      logger.error('failed to send guest conversion email', { error: err.message, memberId: member.id });
+    }
+  }
+
+  await logAudit({ actorId: user.id, action: 'link.sent', subjectUserId: member.id, details: { kind: 'guest_conversion', emailed: emailSent === true } });
   const link = `${await baseUrl()}/set-password.html?token=${invitation.token}`;
-  return { status: 201, body: { id: invitation.id, link } };
+  return { status: 201, body: { id: invitation.id, link, emailSent } };
 })));
 
 router.post('/members/invitations/:id/resend', requireAuth(requireMenu('mitglieder')(async ({ req, params, user }) => {
