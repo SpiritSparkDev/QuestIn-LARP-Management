@@ -14,7 +14,7 @@ const { seedGroups } = await import('../../db/seedGroups.js');
 await seedGroups();
 const { query, closePool } = await import('../../backend/db.js');
 const { createSession } = await import('../../backend/auth/sessions.js');
-const { cleanMailHtml, parseManualEmails } = await import('../../backend/mailings/repository.js');
+const { cleanMailHtml, parseManualEmails, optoutFooter } = await import('../../backend/mailings/repository.js');
 
 const tag = crypto.randomUUID().slice(0, 8);
 
@@ -37,6 +37,10 @@ test('cleanMailHtml drops active content but keeps layout; parseManualEmails spl
   const { valid, invalid } = parseManualEmails('a@x.de, B@X.de;  kaputt\nc@y.de');
   assert.deepEqual(valid, ['a@x.de', 'b@x.de', 'c@y.de']);
   assert.deepEqual(invalid, ['kaputt']);
+
+  const footer = optoutFooter('https://x.de/mail-optout.html?token=T');
+  assert.ok(footer.html.includes('href="https://x.de/mail-optout.html?token=T"'));
+  assert.ok(footer.text.includes('https://x.de/mail-optout.html?token=T'));
 });
 
 test('recipients: filters, manual addresses, de-duplication, sending and permissions', async () => {
@@ -101,6 +105,21 @@ test('recipients: filters, manual addresses, de-duplication, sending and permiss
     const { rows } = await query('SELECT body_html FROM event_mailings WHERE id = $1', [list[0].id]);
     assert.equal(rows[0].body_html.includes('script'), false);
 
+    // Every recipient got a personal objection token; using it drops the address from later Rundmails.
+    const { rows: tokens } = await query('SELECT email, token FROM mail_optouts WHERE email = ANY($1::text[])',
+      [[openNsc.email, guest.email, `extra-${tag}@example.com`]]);
+    assert.equal(tokens.length, 3);
+    const optout = (token, body) => fetch(`${base}/public/mail-optout/${token}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const extraToken = tokens.find((t) => t.email === `extra-${tag}@example.com`).token;
+    const nscToken = tokens.find((t) => t.email === openNsc.email).token;
+    assert.deepEqual(await (await optout(nscToken, {})).json(), { optedOut: true });
+    assert.deepEqual(await (await optout(extraToken, {})).json(), { optedOut: true });
+    assert.equal((await optout('unbekannt', {})).status, 404);
+    const after = await preview({ includeRegistered: true, filter: { payment: 'unpaid' }, manualEmails: `extra-${tag}@example.com` });
+    assert.deepEqual([after.registered, after.manual, after.optedOut, after.total], [1, 0, 2, 1]);
+    assert.deepEqual(await (await optout(nscToken, { optedOut: false })).json(), { optedOut: false }, 'objection can be taken back');
+    assert.equal((await preview({ includeRegistered: true, filter: { payment: 'unpaid' } })).registered, 2);
+
     // Test mail goes to the sender only.
     const testRes = await send({ subject: 'Test', bodyHtml: '<p>x</p>', testOnly: true });
     assert.equal((await testRes.json()).total, 1);
@@ -110,5 +129,6 @@ test('recipients: filters, manual addresses, de-duplication, sending and permiss
 test.after(async () => {
   await query("DELETE FROM events WHERE name = 'Mailing Test Con'");
   await query("DELETE FROM users WHERE email LIKE 'mailing-%'");
+  await query("DELETE FROM mail_optouts WHERE email LIKE 'mailing-%' OR email LIKE 'extra-%'");
   await closePool();
 });

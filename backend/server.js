@@ -25,6 +25,7 @@ import './accounts/routes.js';
 import './accounts/export.js';
 import './events/routes.js';
 import './mailings/routes.js';
+import './mailOptout/routes.js';
 import './privacy/routes.js';
 import { runDueAutoDeletions } from './privacy/repository.js';
 import './emailLog/routes.js';
