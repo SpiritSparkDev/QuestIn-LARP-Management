@@ -52,6 +52,7 @@
         <select id="template-slot" name="slot" required></select>
         <label for="template-slot">Art der E-Mail <span style="opacity:0.6;font-size:12px;">legt fest, welcher Link mit {{link}} verschickt wird</span></label>
         <div id="template-slot-info"></div>
+        <div id="template-default-text"></div>
 
         <input id="template-name" name="name" type="text" required>
         <label for="template-name">Name <span style="opacity:0.6;font-size:12px;">nur intern, erscheint nicht in der Mail</span></label>
@@ -123,6 +124,7 @@ const isHtmlCheckbox = document.getElementById('template-is-html');
 const slotSelect = document.getElementById('template-slot');
 const slotInfoEl = document.getElementById('template-slot-info');
 const slotFieldTagsEl = document.getElementById('slot-field-tags');
+const defaultTextEl = document.getElementById('template-default-text');
 const testSection = document.getElementById('test-section');
 const testMemberSelect = document.getElementById('test-member');
 const testCharacterSelect = document.getElementById('test-character');
@@ -173,6 +175,44 @@ function mentions(source, key) {
   return new RegExp(`\\{\\{\\{?\\s*${key}\\s*\\}?\\}\\}`).test(source ?? '');
 }
 
+// The built-in text the system sends while no template is assigned, with
+// its placeholders -- so it's visible which links (e.g. the opt-out link)
+// a mail of this kind carries.
+function defaultTextHtml(slot) {
+  if (!slot?.defaultText) return '';
+  return `
+    <details style="margin:4px 0 0;">
+      <summary class="sub" style="cursor:pointer;">Standardtext ansehen</summary>
+      <p style="margin:6px 0 2px;font-weight:600;">${escapeHtml(slot.defaultText.subject)}</p>
+      <pre style="white-space:pre-wrap;margin:0;background:var(--surface-container-high);padding:8px 10px;border-radius:8px;font-size:13px;">${escapeHtml(slot.defaultText.body)}</pre>
+    </details>`;
+}
+
+function applyDefaultText(slot) {
+  subjectInput.value = slot.defaultText.subject;
+  bodyInput.value = slot.defaultText.body;
+  isHtmlCheckbox.checked = false;
+}
+
+function renderDefaultText() {
+  const slot = slotByKey(slotSelect.value);
+  if (!slot?.defaultText) {
+    defaultTextEl.innerHTML = '';
+    return;
+  }
+  defaultTextEl.innerHTML = `
+    <div style="margin:0 0 16px;">
+      ${defaultTextHtml(slot)}
+      <button type="button" class="btn-sm btn-ghost" id="apply-default-text" style="margin-top:6px;">Standardtext als Ausgangspunkt übernehmen</button>
+    </div>`;
+  document.getElementById('apply-default-text').addEventListener('click', () => {
+    const touched = subjectInput.value.trim() !== '' || bodyInput.value.trim() !== '';
+    if (touched && !confirm('Betreff und Inhalt durch den Standardtext ersetzen?')) return;
+    applyDefaultText(slot);
+    renderSlotInfo();
+  });
+}
+
 function slotOptionsHtml(selected) {
   const groups = categories.map((c) => {
     const options = slots.filter((s) => s.category === c.key)
@@ -209,7 +249,7 @@ function renderSlotInfo() {
   });
 }
 
-slotSelect.addEventListener('change', renderSlotInfo);
+slotSelect.addEventListener('change', () => { renderSlotInfo(); renderDefaultText(); });
 bodyInput.addEventListener('input', renderSlotInfo);
 
 function resetForm(slotKey = '') {
@@ -217,7 +257,12 @@ function resetForm(slotKey = '') {
   formTitle.textContent = 'Neue Vorlage';
   form.reset();
   slotSelect.innerHTML = slotOptionsHtml(slotKey);
+  // A new template for a known kind of mail starts from the built-in text,
+  // so every block it carries (links, opt-out link) is already in place.
+  const slot = slotByKey(slotKey);
+  if (slot?.defaultText) applyDefaultText(slot);
   renderSlotInfo();
+  renderDefaultText();
   testSection.style.display = 'none';
   previewResult.style.display = 'none';
   form.querySelector('button[type="submit"]').textContent = 'Speichern';
@@ -232,6 +277,7 @@ function startEdit(template) {
   isHtmlCheckbox.checked = template.isHtml;
   slotSelect.innerHTML = slotOptionsHtml(template.slot);
   renderSlotInfo();
+  renderDefaultText();
   form.querySelector('button[type="submit"]').textContent = 'Änderungen speichern';
   testSection.style.display = '';
   previewResult.style.display = 'none';
@@ -289,6 +335,7 @@ function renderSlotRow(slot) {
         ${slot.description ? `<p class="sub" style="margin:2px 0 0;">${escapeHtml(slot.description)}</p>` : ''}
         ${slot.linkSummary ? `<p style="margin:4px 0 0;font-size:14px;display:flex;gap:6px;align-items:flex-start;"><span class="material-symbols-outlined" aria-hidden="true" style="font-size:18px;">link</span><span>${escapeHtml(slot.linkSummary)}</span></p>` : ''}
         <p class="sub" style="margin:2px 0 0;">${escapeHtml(hintParts.join(' · '))}</p>
+        ${defaultTextHtml(slot)}
       </div>
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
         <select data-slot="${slot.key}" style="max-width:280px;">${options.join('')}</select>
