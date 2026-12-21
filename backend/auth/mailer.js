@@ -149,7 +149,7 @@ export async function sendGuestAccessEmail(to, { userId, tickets }) {
   const rendered = await renderSlotEmail('guest_access', () => ({
     subject: 'Deine Anmeldung – du hast kein Konto mit Passwort',
     body: tickets.length > 0
-      ? `Du hast „Passwort vergessen“ angefragt. Zu dieser Adresse gibt es nur eine Direktanmeldung ohne Konto und daher auch kein Passwort. Deine Tickets findest du hier, ganz ohne Login:\n\n${list}\n\nWenn du ein eigenes Konto möchtest, wende dich an die Orga – sie kann deine Anmeldung in ein Konto umwandeln.`
+      ? `Du hast „Passwort vergessen“ angefragt. Zu dieser Adresse gibt es nur eine Direktanmeldung ohne Konto und daher auch kein Passwort. Deine Tickets findest du hier, ganz ohne Login:\n\n${list}\n\nWenn du ein eigenes Konto möchtest, öffne einen der Links und wähle unten „Konto anlegen“.`
       : 'Du hast „Passwort vergessen“ angefragt. Zu dieser Adresse gibt es nur eine Direktanmeldung ohne Konto und daher auch kein Passwort. Wenn du ein eigenes Konto möchtest, wende dich an die Orga – sie kann deine Anmeldung in ein Konto umwandeln.',
   }), { userId, extra: { tickets: list, hasTickets: tickets.length > 0 } });
   return deliver(transporter, from, to, rendered);

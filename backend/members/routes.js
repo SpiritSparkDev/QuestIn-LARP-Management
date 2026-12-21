@@ -19,6 +19,7 @@ import { createInvitation, regenerateToken, getInvitationById, listOpenInvitatio
 import { sendInvitationEmail, sendVerificationEmail, sendPasswordResetEmail, baseUrl } from '../auth/mailer.js';
 import { getAppSettings } from '../appSettings/repository.js';
 import { logger } from '../logger.js';
+import { createGuestConversion } from '../guestAccountRequests/conversion.js';
 import { query } from '../db.js';
 import { getAccountFieldSchema } from '../accountFieldSchema/repository.js';
 import { isValidEmail } from '../validation.js';
@@ -436,28 +437,7 @@ router.post('/members/:id/generate-conversion-link', requireAuth(requireMenu('mi
   if (!member) return { status: 404, body: { error: 'member not found' } };
   if (!member.isGuest) return { status: 400, body: { error: 'member is not a guest account' } };
 
-  const { invitationTtlDays } = await getAppSettings();
-  const invitation = await createInvitation({
-    userId: member.id,
-    email: member.email,
-    firstName: member.firstName,
-    lastName: member.lastName,
-    nickname: member.nickname,
-    groupId: member.group.id,
-    invitedBy: user.id,
-    ttlDays: invitationTtlDays,
-  });
-
-  let emailSent = null;
-  if (shouldSendEmail && invitation.email) {
-    emailSent = true;
-    try {
-      await sendInvitationEmail(invitation.email, invitation.token, { account: invitation });
-    } catch (err) {
-      emailSent = false;
-      logger.error('failed to send guest conversion email', { error: err.message, memberId: member.id });
-    }
-  }
+  const { invitation, emailSent } = await createGuestConversion(member, { invitedBy: user.id, sendEmail: shouldSendEmail });
 
   await logAudit({ actorId: user.id, action: 'link.sent', subjectUserId: member.id, details: { kind: 'guest_conversion', emailed: emailSent === true } });
   const link = `${await baseUrl()}/set-password.html?token=${invitation.token}`;

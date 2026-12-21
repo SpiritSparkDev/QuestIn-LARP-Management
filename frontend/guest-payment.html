@@ -7,6 +7,10 @@
 <link rel="stylesheet" href="/css/fonts.css">
 <link rel="stylesheet" href="/css/sahara.css">
 <link rel="shortcut icon" href="/favicon.ico" type="image/x-icon">
+<style>
+  #account-request-form .choice { display: flex; align-items: flex-start; gap: 10px; text-transform: none; letter-spacing: normal; font-weight: 500; font-size: 14px; margin: 0 0 12px; }
+  #account-request-form .choice input { width: auto; flex: none; margin: 3px 0 0; }
+</style>
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1/qrcode.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/html2canvas@1/dist/html2canvas.min.js"></script>
 </head>
@@ -63,6 +67,28 @@
         <input type="text" id="save-link-url" readonly aria-label="Link zu dieser Seite">
         <button type="button" id="save-link-copy" class="btn-secondary">Link kopieren</button>
       </div>
+    </div>
+    <div id="account-request-panel" style="display:none;">
+      <hr>
+      <h3>Eigenes Konto anlegen</h3>
+      <p class="sub">Du bist ohne Konto angemeldet. Mit einem Konto siehst du alle deine Anmeldungen und Tickets an einem Ort und kannst dich beim nächsten Event schneller anmelden.</p>
+      <div id="account-request-done" class="note-box" style="display:none;">
+        <span class="material-symbols-outlined" aria-hidden="true">check_circle</span>
+        <div><p id="account-request-done-text"></p></div>
+      </div>
+      <button type="button" id="account-request-open" class="btn-secondary">Konto anlegen</button>
+      <form id="account-request-form" style="display:none;">
+        <p>Wie möchtest du weitermachen?</p>
+        <label class="choice"><input type="radio" name="account-method" value="email" id="account-method-email"><span>Schickt mir einen Link per E-Mail<span id="account-method-email-note" class="sub"></span></span></label>
+        <label class="choice"><input type="radio" name="account-method" value="contact"><span>Die Orga soll mich kontaktieren</span></label>
+        <div id="account-contact-wrap" style="display:none;">
+          <input id="account-contact" type="text" maxlength="300">
+          <label for="account-contact">Wie erreicht dich die Orga? (z. B. Telefon, Discord, Signal)</label>
+        </div>
+        <label class="choice"><input type="checkbox" id="account-privacy" required><span>Ich habe die <a href="/datenschutz.html" target="_blank" rel="noopener">Datenschutzerklärung</a> gelesen und stimme der Verarbeitung meiner Angaben für die Kontoanlage zu.</span></label>
+        <button type="submit">Absenden</button>
+        <p id="account-request-error" class="error" style="display:none;"></p>
+      </form>
     </div>
   </div>
 </div>
@@ -207,6 +233,70 @@ document.getElementById('ticket-download-pdf').addEventListener('click', () => {
 });
 window.addEventListener('afterprint', () => document.body.classList.remove('printing-ticket'));
 retryButton.addEventListener('click', startCheckout);
+
+// "Konto anlegen": only for guests (Direktanmeldung), see backend/guestAccountRequests/routes.js.
+function accountRequestDone(method, emailSent = true) {
+  const text = method === 'contact'
+    ? 'Danke! Die Orga meldet sich bei dir über den angegebenen Weg.'
+    : emailSent
+      ? 'Wir haben dir einen Link per E-Mail geschickt. Darüber legst du dein Passwort fest, danach ist dein Konto fertig. Schau auch im Spam-Ordner nach.'
+      : 'Die E-Mail konnte gerade nicht verschickt werden. Die Orga wurde informiert und schickt dir den Link.';
+  document.getElementById('account-request-done-text').textContent = text;
+  document.getElementById('account-request-done').style.display = '';
+  document.getElementById('account-request-open').style.display = 'none';
+  document.getElementById('account-request-form').style.display = 'none';
+}
+
+async function setupAccountRequest() {
+  let state;
+  try {
+    state = await api.get(`/public/registrations/${token}/account-request`);
+  } catch {
+    return;
+  }
+  if (!state.isGuest) return;
+  document.getElementById('account-request-panel').style.display = '';
+  if (state.openRequest?.method === 'contact') accountRequestDone('contact');
+  const form = document.getElementById('account-request-form');
+  const emailRadio = document.getElementById('account-method-email');
+  if (!state.hasEmail) {
+    emailRadio.disabled = true;
+    document.getElementById('account-method-email-note').textContent = ' (keine E-Mail-Adresse hinterlegt)';
+  }
+  document.getElementById('account-request-open').addEventListener('click', () => {
+    form.style.display = '';
+    document.getElementById('account-request-open').style.display = 'none';
+  });
+  const contactWrap = document.getElementById('account-contact-wrap');
+  form.querySelectorAll('input[name="account-method"]').forEach((radio) => radio.addEventListener('change', () => {
+    contactWrap.style.display = radio.value === 'contact' && radio.checked ? '' : 'none';
+    document.getElementById('account-contact').required = radio.value === 'contact' && radio.checked;
+  }));
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const errorEl = document.getElementById('account-request-error');
+    errorEl.style.display = 'none';
+    const method = form.querySelector('input[name="account-method"]:checked')?.value;
+    if (!method) {
+      errorEl.textContent = 'Bitte wähle eine der beiden Möglichkeiten.';
+      errorEl.style.display = '';
+      return;
+    }
+    try {
+      const result = await api.post(`/public/registrations/${token}/account-request`, {
+        method,
+        contact: method === 'contact' ? document.getElementById('account-contact').value : undefined,
+        privacyAccepted: document.getElementById('account-privacy').checked,
+      });
+      accountRequestDone(result.method, result.emailSent !== false);
+    } catch (err) {
+      errorEl.textContent = err.message;
+      errorEl.style.display = '';
+    }
+  });
+}
+
+if (token) setupAccountRequest();
 
 if (!token) {
   messageEl.textContent = 'Kein Link angegeben.';
