@@ -101,20 +101,14 @@ export async function baseUrl() {
 export async function sendVerificationEmail(to, token, { userId } = {}) {
   const { transporter, from } = await getTransporterAndFrom();
   const url = `${await baseUrl()}/verify.html?token=${token}`;
-  const rendered = await renderSlotEmail('verification', () => ({
-    subject: 'Bitte bestätige deine E-Mail-Adresse',
-    body: `Bitte bestätige deine E-Mail-Adresse: ${url}`,
-  }), { userId, extra: { link: url } });
+  const rendered = await renderSlotEmail('verification', { userId, extra: { link: url } });
   return deliver(transporter, from, to, rendered);
 }
 
 export async function sendPasswordResetEmail(to, token, { userId } = {}) {
   const { transporter, from } = await getTransporterAndFrom();
   const url = `${await baseUrl()}/reset-password.html?token=${token}`;
-  const rendered = await renderSlotEmail('password_reset', () => ({
-    subject: 'Passwort zurücksetzen',
-    body: `Setze dein Passwort zurück: ${url}`,
-  }), { userId, extra: { link: url } });
+  const rendered = await renderSlotEmail('password_reset', { userId, extra: { link: url } });
   return deliver(transporter, from, to, rendered);
 }
 
@@ -133,10 +127,7 @@ export async function sendHubLinkEmail(to, url, { userId } = {}) {
 export async function sendInvitationEmail(to, token, { account } = {}) {
   const { transporter, from } = await getTransporterAndFrom();
   const url = `${await baseUrl()}/set-password.html?token=${token}`;
-  const rendered = await renderSlotEmail('invitation', () => ({
-    subject: 'Du wurdest zu Pakyrion eingeladen',
-    body: `Du wurdest eingeladen. Setze dein Passwort, um loszulegen: ${url}`,
-  }), { account, extra: { link: url } });
+  const rendered = await renderSlotEmail('invitation', { account, extra: { link: url } });
   return deliver(transporter, from, to, rendered);
 }
 
@@ -146,32 +137,19 @@ export async function sendGuestAccessEmail(to, { userId, tickets }) {
   const { transporter, from } = await getTransporterAndFrom();
   const base = await baseUrl();
   const list = tickets.map((t) => `- ${t.eventName}: ${base}/guest-payment.html?token=${t.paymentToken}`).join('\n');
-  const rendered = await renderSlotEmail('guest_access', () => ({
-    subject: 'Deine Anmeldung – du hast kein Konto mit Passwort',
-    body: tickets.length > 0
-      ? `Du hast „Passwort vergessen“ angefragt. Zu dieser Adresse gibt es nur eine Direktanmeldung ohne Konto und daher auch kein Passwort. Deine Tickets findest du hier, ganz ohne Login:\n\n${list}\n\nWenn du ein eigenes Konto möchtest, öffne einen der Links und wähle unten „Konto anlegen“.`
-      : 'Du hast „Passwort vergessen“ angefragt. Zu dieser Adresse gibt es nur eine Direktanmeldung ohne Konto und daher auch kein Passwort. Wenn du ein eigenes Konto möchtest, wende dich an die Orga – sie kann deine Anmeldung in ein Konto umwandeln.',
-  }), { userId, extra: { tickets: list, hasTickets: tickets.length > 0 } });
+  const rendered = await renderSlotEmail('guest_access', { userId, extra: { tickets: list, hasTickets: tickets.length > 0 } });
   return deliver(transporter, from, to, rendered);
 }
 
 export async function sendGroupInvitationEmail(to, { parentName, userId, token }) {
   const { transporter, from } = await getTransporterAndFrom();
   const url = `${await baseUrl()}/${token ? `join-group.html?token=${token}` : 'account.html'}`;
-  const rendered = await renderSlotEmail('group_invitation', () => ({
-    subject: `${parentName} lädt dich in eine Gruppe ein`,
-    body: !token
-      ? `${parentName} hat dich eingeladen, einer Gruppe beizutreten. Bestätige oder lehne die Einladung in deinem Konto ab: ${url}`
-      : `${parentName} hat dich zu Pakyrion eingeladen. Lege hier dein Konto an, du kommst dabei direkt in die Gruppe: ${url}`,
-  }), { userId, extra: { parentName, link: url } });
+  const rendered = await renderSlotEmail('group_invitation', { userId, extra: { parentName, link: url, hasAccount: !token } });
   return deliver(transporter, from, to, rendered);
 }
 
 export async function sendRegistrationOtFieldsChangedEmail(to, { userName, eventName }, { transporter, from }) {
-  const rendered = await renderSlotEmail('registration_ot_changed', () => ({
-    subject: `Anmeldungsdaten geändert: ${eventName}`,
-    body: `Die Con-Tage/Unterbringung/Handwerk/Anreise/Opt-Out-Angaben der Anmeldung von ${userName} für "${eventName}" wurden nachträglich geändert.`,
-  }), { extra: { userName, eventName } });
+  const rendered = await renderSlotEmail('registration_ot_changed', { extra: { userName, eventName } });
   return deliver(transporter, from, to, rendered);
 }
 
@@ -179,125 +157,75 @@ export async function sendCharacterDeletedOrgaEmail(to, { userName, characterNam
   const consequence = participationLost
     ? `Die Teilnahme von ${userName} an "${eventName}" entfällt dadurch.${paid ? ' Die Anmeldung war bereits bezahlt – bitte Stornierung/Erstattung klären.' : ' Bitte prüfen, ob eine Stornierung nötig ist.'}`
     : `Der Charakter war bei ${userName} für "${eventName}" nur als NSC-Charakter hinterlegt; die Anmeldung bleibt bestehen.`;
-  const rendered = await renderSlotEmail('character_deleted_orga', () => ({
-    subject: `Charakter gelöscht: ${characterName} (${eventName})`,
-    body: `${userName} hat den Charakter "${characterName}" gelöscht. ${consequence}`,
-  }), { extra: { userName, characterName, eventName, consequence } });
+  const rendered = await renderSlotEmail('character_deleted_orga', { extra: { userName, characterName, eventName, consequence } });
   return deliver(transporter, from, to, rendered);
 }
 
 export async function sendRegistrationWithdrawnOrgaEmail(to, { userName, eventName, paymentInfo }, { transporter, from }) {
-  const rendered = await renderSlotEmail('registration_withdrawn_orga', () => ({
-    subject: `Abmeldung: ${userName} (${eventName})`,
-    body: `${userName} hat sich von "${eventName}" abgemeldet (Anmeldung war bestätigt). ${paymentInfo} Bitte manuell prüfen, insbesondere eine Erstattung der Ticketgebühr.`,
-  }), { extra: { userName, eventName, paymentInfo } });
+  const rendered = await renderSlotEmail('registration_withdrawn_orga', { extra: { userName, eventName, paymentInfo } });
   return deliver(transporter, from, to, rendered);
 }
 
 export async function sendWaitlistedEmail(to, { eventName, userId, locked = false }, { transporter, from }) {
-  const rendered = await renderSlotEmail('waitlisted', () => ({
-    subject: `Warteliste: ${eventName}`,
-    body: locked
-      ? `Deine Anmeldung für "${eventName}" ist eingegangen. Die Anmeldung ist derzeit gesperrt, deshalb stehst du auf der Warteliste. Du wirst benachrichtigt, sobald du nachrückst.`
-      : `Deine Anmeldung für "${eventName}" ist eingegangen, das Event ist aber bereits ausgebucht. Du stehst auf der Warteliste und wirst benachrichtigt, sobald ein Platz frei wird.`,
-  }), { userId, extra: { eventName, locked } });
+  const rendered = await renderSlotEmail('waitlisted', { userId, extra: { eventName, locked } });
   return deliver(transporter, from, to, rendered);
 }
 
 export async function sendWaitlistPromotedEmail(to, { eventName, userId }, { transporter, from }) {
-  const rendered = await renderSlotEmail('waitlist_promoted', () => ({
-    subject: `Ein Platz ist frei geworden: ${eventName}`,
-    body: `Für "${eventName}" ist ein Platz frei geworden — deine Anmeldung wurde von der Warteliste in die reguläre Anmeldung übernommen und wird nun wie gewohnt von der Orga bearbeitet.`,
-  }), { userId, extra: { eventName } });
+  const rendered = await renderSlotEmail('waitlist_promoted', { userId, extra: { eventName } });
   return deliver(transporter, from, to, rendered);
 }
 
 export async function sendPaymentReminderEmail(to, { eventName, amountDueCents, payUrl, userId }, { transporter, from }) {
   const amount = `${(amountDueCents / 100).toFixed(2).replace('.', ',')} €`;
-  const rendered = await renderSlotEmail('payment_reminder', () => ({
-    subject: `Zahlungserinnerung: ${eventName}`,
-    body: `Für deine Anmeldung zu "${eventName}" ist noch ein Betrag von ${amount} offen. Bezahlen: ${payUrl}`,
-  }), { userId, extra: { eventName, amount, payUrl } });
+  const rendered = await renderSlotEmail('payment_reminder', { userId, extra: { eventName, amount, payUrl } });
   return deliver(transporter, from, to, rendered);
 }
 
 export async function sendGuestTicketEmail(to, { eventName, paymentToken, userId, conPayer = false, free = false }) {
   const { transporter, from } = await getTransporterAndFrom();
   const url = `${await baseUrl()}/guest-payment.html?token=${paymentToken}`;
-  const rendered = await renderSlotEmail('guest_ticket', () => ({
-    subject: `Dein Ticket für ${eventName}`,
-    body: free
-      ? `Deine Anmeldung für "${eventName}" ist eingegangen. Hier findest du dein Ticket: ${url}`
-      : conPayer
-        ? `Deine Anmeldung für "${eventName}" ist eingegangen. Du bist als Con-Zahler angemeldet und bezahlst vor Ort beim Check-In. Dein Ticket findest du hier: ${url}`
-        : `Deine Anmeldung für "${eventName}" ist eingegangen. Falls die Bezahlung gerade nicht geklappt hat oder du sie später abschließen möchtest, geht es hier weiter – nach der Zahlung findest du dort auch dein Ticket: ${url}`,
-  }), { userId, extra: { eventName, link: url, conPayer, free } });
+  const rendered = await renderSlotEmail('guest_ticket', { userId, extra: { eventName, link: url, conPayer, free } });
   return deliver(transporter, from, to, rendered);
 }
 
 // forName: the mail goes to whoever manages the person (no own address), so the text names them.
 export async function sendPaymentReceivedEmail(to, { eventName, url, userId, forName = null }) {
   const { transporter, from } = await getTransporterAndFrom();
-  const rendered = await renderSlotEmail('payment_received', () => ({
-    subject: `Zahlung eingegangen: ${eventName}${forName ? ` (${forName})` : ''}`,
-    body: forName
-      ? `Wir haben die Zahlung für ${forName} zu "${eventName}" erhalten, danke! Das Ticket findest du in deinem Konto: ${url}`
-      : `Wir haben deine Zahlung für "${eventName}" erhalten, danke! Dein Ticket findest du hier: ${url}`,
-  }), { userId, extra: { eventName, link: url } });
+  const rendered = await renderSlotEmail('payment_received', { userId, extra: { eventName, link: url, forName } });
   return deliver(transporter, from, to, rendered);
 }
 
 export async function sendEventDeletedEmail(to, { eventName, userId }, { transporter, from }) {
-  const rendered = await renderSlotEmail('event_deleted', () => ({
-    subject: `Event abgesagt: ${eventName}`,
-    body: `Das Event "${eventName}" wurde abgesagt und gelöscht. Deine Anmeldung dafür wurde entfernt.`,
-  }), { userId, extra: { eventName } });
+  const rendered = await renderSlotEmail('event_deleted', { userId, extra: { eventName } });
   return deliver(transporter, from, to, rendered);
 }
 
 export async function sendPdfImportReceivedEmail(to, { name }, { transporter, from }) {
-  const rendered = await renderSlotEmail('pdf_import_received', () => ({
-    subject: 'Deine Anmeldung ist eingegangen',
-    body: `Hallo ${name}, deine Anmeldung per PDF ist bei uns eingegangen. Wir melden uns, sobald sie bearbeitet wurde.`,
-  }), { extra: { name } });
+  const rendered = await renderSlotEmail('pdf_import_received', { extra: { name } });
   return deliver(transporter, from, to, rendered);
 }
 
 export async function sendUnpaidReminderOrgaEmail(to, { eventName, reminderNumber, list }, { transporter, from }) {
-  const rendered = await renderSlotEmail('unpaid_reminder_orga', () => ({
-    subject: `Offene Zahlungen: ${eventName} (Erinnerung ${reminderNumber})`,
-    body: `Für "${eventName}" haben folgende per PDF angemeldete Personen noch nicht gezahlt:\n\n${list}\n\nBitte schreibt sie ggf. noch einmal an.`,
-  }), { extra: { eventName, reminderNumber, list } });
+  const rendered = await renderSlotEmail('unpaid_reminder_orga', { extra: { eventName, reminderNumber, list } });
   return deliver(transporter, from, to, rendered);
 }
 
 export async function sendGuestDeadlineEmail(to, { eventName, deadline, url, optoutUrl, conPayerNext, userId }, { transporter, from }) {
   const date = new Date(`${deadline}T00:00:00Z`).toLocaleDateString('de-DE', { timeZone: 'UTC' });
-  const after = conPayerNext
-    ? 'Danach wirst du automatisch als Con-Zahler geführt: Das Ticket bleibt gültig, der Preis ist höher und wird vor Ort beim Check-In bezahlt.'
-    : 'Danach gilt der nächste, höhere Preis.';
-  const rendered = await renderSlotEmail('guest_deadline', () => ({
-    subject: `Preisstufe endet am ${date}: ${eventName}`,
-    body: `Für "${eventName}" endet am ${date} die aktuelle Preisstufe. Du hast noch nicht bezahlt. ${after} Jetzt zahlen oder Ticket ansehen: ${url}\n\nKeine Erinnerungen mehr erhalten: ${optoutUrl}`,
-  }), { userId, extra: { eventName, deadline: date, link: url, optoutLink: optoutUrl, conPayerNext } });
+  const rendered = await renderSlotEmail('guest_deadline', { userId, extra: { eventName, deadline: date, link: url, optoutLink: optoutUrl, conPayerNext } });
   return deliver(transporter, from, to, rendered);
 }
 
 // Hint only: the message text never travels by mail.
 export async function sendNscDialogStaffEmail(to, { eventName, userName }, { transporter, from }) {
   const url = `${await baseUrl()}/admin/nsc-dialog.html`;
-  const rendered = await renderSlotEmail('nsc_dialog_staff', () => ({
-    subject: `Neue NSC-Nachricht: ${eventName}`,
-    body: `${userName} hat im NSC-Dialog zu "${eventName}" geschrieben. Antworten: ${url}`,
-  }), { extra: { userName, eventName, link: url } });
+  const rendered = await renderSlotEmail('nsc_dialog_staff', { extra: { userName, eventName, link: url } });
   return deliver(transporter, from, to, rendered);
 }
 
 export async function sendNscDialogPlayerEmail(to, { eventName, userId }, { transporter, from }) {
   const url = `${await baseUrl()}/account.html#anmelden`;
-  const rendered = await renderSlotEmail('nsc_dialog_player', () => ({
-    subject: `Neue Nachricht zu deiner NSC-Anmeldung: ${eventName}`,
-    body: `Die Orga hat dir im NSC-Dialog zu "${eventName}" geschrieben. Lies und antworte in deinem Konto: ${url}`,
-  }), { userId, extra: { eventName, link: url } });
+  const rendered = await renderSlotEmail('nsc_dialog_player', { userId, extra: { eventName, link: url } });
   return deliver(transporter, from, to, rendered);
 }

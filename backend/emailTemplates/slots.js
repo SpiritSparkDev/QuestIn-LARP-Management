@@ -18,7 +18,7 @@ export const EMAIL_SLOT_CATEGORIES = [
   { key: 'orga', label: 'Orga-Hinweise (an die Orga, nicht an Mitglieder)' },
 ];
 
-export const EMAIL_SLOTS = [
+const SLOT_DEFINITIONS = [
   {
     key: 'verification',
     category: 'access',
@@ -62,6 +62,7 @@ export const EMAIL_SLOTS = [
     extraFields: [
       { key: 'parentName', label: 'Name des einladenden Gruppenverwalters', example: 'Max Mustermann' },
       { key: 'link', label: 'Gruppenlink (annehmen bzw. Konto anlegen)', required: true, example: '/join-group.html?token=BEISPIEL' },
+      { key: 'hasAccount', label: 'Wahr, wenn der Empfänger schon ein Konto hat (für {{#if hasAccount}})', example: '' },
     ],
   },
   {
@@ -104,6 +105,8 @@ export const EMAIL_SLOTS = [
     extraFields: [
       { key: 'eventName', label: 'Eventname', example: 'Beispiel-Con' },
       { key: 'link', label: 'Ticketlink (Zahlung & Ticket)', required: true, example: '/guest-payment.html?token=BEISPIEL' },
+      { key: 'conPayer', label: 'Wahr bei Con-Zahlern, die vor Ort zahlen (für {{#if conPayer}})', example: '' },
+      { key: 'free', label: 'Wahr, wenn das Ticket kostenlos ist (für {{#if free}})', example: '' },
     ],
   },
   {
@@ -127,19 +130,22 @@ export const EMAIL_SLOTS = [
     extraFields: [
       { key: 'eventName', label: 'Eventname', example: 'Beispiel-Con' },
       { key: 'link', label: 'Link zum Ticket', required: true, example: '/account.html#dashboard' },
+      { key: 'forName', label: 'Name der Person, für die gezahlt wurde, wenn die Mail an ihren Verwalter geht (sonst leer, für {{#if forName}})', example: '' },
     ],
   },
   {
     key: 'guest_deadline',
     category: 'registration',
     label: 'Erinnerung: Preisstufe endet bald (Opt-in)',
+    description: 'Vor dem Ende einer Preisstufe an Direktangemeldete, die noch nicht bezahlt und diese Erinnerung bei der Anmeldung angehakt haben. Weil sie freiwillig abonniert wurde, muss jede dieser Erinnerungen einen Link zum Abbestellen enthalten. Andere E-Mail-Arten brauchen ihn nicht.',
     linkSummary: 'Ticketlink zur Zahlung (guest-payment.html) plus Abmelde-Link für diese Erinnerungen',
     supportsAccount: true,
     extraFields: [
       { key: 'eventName', label: 'Eventname', example: 'Beispiel-Con' },
       { key: 'deadline', label: 'Ende der Preisstufe (Datum)', example: '31.12.2026' },
       { key: 'link', label: 'Ticketlink (Zahlung & Ticket)', required: true, example: '/guest-payment.html?token=BEISPIEL' },
-      { key: 'optoutLink', label: 'Abmelde-Link (Pflicht in jeder Mail)', required: true, example: '/deadline-optout.html?token=BEISPIEL' },
+      { key: 'optoutLink', label: 'Link zum Abbestellen dieser Erinnerungen', required: true, example: '/deadline-optout.html?token=BEISPIEL' },
+      { key: 'conPayerNext', label: 'Wahr, wenn danach automatisch Con-Zahlung vor Ort gilt (für {{#if conPayerNext}})', example: '' },
     ],
   },
   {
@@ -224,6 +230,104 @@ export const EMAIL_SLOTS = [
     ],
   },
 ];
+
+// The built-in text of every slot, as a template in the same syntax an admin
+// writes. It is what goes out while no template is assigned
+// (backend/emailTemplates/send.js renders it with the same `extra` fields),
+// and the admin page offers it as the starting point for a new template --
+// so an admin sees which links and blocks the system mail carries.
+const DEFAULT_TEXTS = {
+  verification: {
+    subject: 'Bitte bestätige deine E-Mail-Adresse',
+    body: 'Bitte bestätige deine E-Mail-Adresse: {{link}}',
+  },
+  password_reset: {
+    subject: 'Passwort zurücksetzen',
+    body: 'Setze dein Passwort zurück: {{link}}',
+  },
+  invitation: {
+    subject: 'Du wurdest zu Pakyrion eingeladen',
+    body: 'Du wurdest eingeladen. Setze dein Passwort, um loszulegen: {{link}}',
+  },
+  group_invitation: {
+    subject: '{{parentName}} lädt dich in eine Gruppe ein',
+    body: '{{#if hasAccount}}{{parentName}} hat dich eingeladen, einer Gruppe beizutreten. Bestätige oder lehne die Einladung in deinem Konto ab: {{link}}'
+      + '{{else}}{{parentName}} hat dich zu Pakyrion eingeladen. Lege hier dein Konto an, du kommst dabei direkt in die Gruppe: {{link}}{{/if}}',
+  },
+  guest_access: {
+    subject: 'Deine Anmeldung – du hast kein Konto mit Passwort',
+    body: 'Du hast „Passwort vergessen“ angefragt. Zu dieser Adresse gibt es nur eine Direktanmeldung ohne Konto und daher auch kein Passwort. '
+      + '{{#if hasTickets}}Deine Tickets findest du hier, ganz ohne Login:\n\n{{tickets}}\n\nWenn du ein eigenes Konto möchtest, öffne einen der Links und wähle unten „Konto anlegen“.'
+      + '{{else}}Wenn du ein eigenes Konto möchtest, wende dich an die Orga – sie kann deine Anmeldung in ein Konto umwandeln.{{/if}}',
+  },
+  waitlisted: {
+    subject: 'Warteliste: {{eventName}}',
+    body: 'Deine Anmeldung für "{{eventName}}" ist eingegangen'
+      + '{{#if locked}}. Die Anmeldung ist derzeit gesperrt, deshalb stehst du auf der Warteliste. Du wirst benachrichtigt, sobald du nachrückst.'
+      + '{{else}}, das Event ist aber bereits ausgebucht. Du stehst auf der Warteliste und wirst benachrichtigt, sobald ein Platz frei wird.{{/if}}',
+  },
+  waitlist_promoted: {
+    subject: 'Ein Platz ist frei geworden: {{eventName}}',
+    body: 'Für "{{eventName}}" ist ein Platz frei geworden — deine Anmeldung wurde von der Warteliste in die reguläre Anmeldung übernommen und wird nun wie gewohnt von der Orga bearbeitet.',
+  },
+  guest_ticket: {
+    subject: 'Dein Ticket für {{eventName}}',
+    body: 'Deine Anmeldung für "{{eventName}}" ist eingegangen. '
+      + '{{#if free}}Hier findest du dein Ticket: {{link}}'
+      + '{{else if conPayer}}Du bist als Con-Zahler angemeldet und bezahlst vor Ort beim Check-In. Dein Ticket findest du hier: {{link}}'
+      + '{{else}}Falls die Bezahlung gerade nicht geklappt hat oder du sie später abschließen möchtest, geht es hier weiter – nach der Zahlung findest du dort auch dein Ticket: {{link}}{{/if}}',
+  },
+  payment_reminder: {
+    subject: 'Zahlungserinnerung: {{eventName}}',
+    body: 'Für deine Anmeldung zu "{{eventName}}" ist noch ein Betrag von {{amount}} offen. Bezahlen: {{payUrl}}',
+  },
+  payment_received: {
+    subject: 'Zahlung eingegangen: {{eventName}}{{#if forName}} ({{forName}}){{/if}}',
+    body: '{{#if forName}}Wir haben die Zahlung für {{forName}} zu "{{eventName}}" erhalten, danke! Das Ticket findest du in deinem Konto: {{link}}'
+      + '{{else}}Wir haben deine Zahlung für "{{eventName}}" erhalten, danke! Dein Ticket findest du hier: {{link}}{{/if}}',
+  },
+  guest_deadline: {
+    subject: 'Preisstufe endet am {{deadline}}: {{eventName}}',
+    body: 'Für "{{eventName}}" endet am {{deadline}} die aktuelle Preisstufe. Du hast noch nicht bezahlt. '
+      + '{{#if conPayerNext}}Danach wirst du automatisch als Con-Zahler geführt: Das Ticket bleibt gültig, der Preis ist höher und wird vor Ort beim Check-In bezahlt.'
+      + '{{else}}Danach gilt der nächste, höhere Preis.{{/if}}'
+      + ' Jetzt zahlen oder Ticket ansehen: {{link}}\n\nKeine Erinnerungen mehr erhalten: {{optoutLink}}',
+  },
+  event_deleted: {
+    subject: 'Event abgesagt: {{eventName}}',
+    body: 'Das Event "{{eventName}}" wurde abgesagt und gelöscht. Deine Anmeldung dafür wurde entfernt.',
+  },
+  nsc_dialog_player: {
+    subject: 'Neue Nachricht zu deiner NSC-Anmeldung: {{eventName}}',
+    body: 'Die Orga hat dir im NSC-Dialog zu "{{eventName}}" geschrieben. Lies und antworte in deinem Konto: {{link}}',
+  },
+  pdf_import_received: {
+    subject: 'Deine Anmeldung ist eingegangen',
+    body: 'Hallo {{name}}, deine Anmeldung per PDF ist bei uns eingegangen. Wir melden uns, sobald sie bearbeitet wurde.',
+  },
+  registration_ot_changed: {
+    subject: 'Anmeldungsdaten geändert: {{eventName}}',
+    body: 'Die Con-Tage/Unterbringung/Handwerk/Anreise/Opt-Out-Angaben der Anmeldung von {{userName}} für "{{eventName}}" wurden nachträglich geändert.',
+  },
+  character_deleted_orga: {
+    subject: 'Charakter gelöscht: {{characterName}} ({{eventName}})',
+    body: '{{userName}} hat den Charakter "{{characterName}}" gelöscht. {{consequence}}',
+  },
+  registration_withdrawn_orga: {
+    subject: 'Abmeldung: {{userName}} ({{eventName}})',
+    body: '{{userName}} hat sich von "{{eventName}}" abgemeldet (Anmeldung war bestätigt). {{paymentInfo}} Bitte manuell prüfen, insbesondere eine Erstattung der Ticketgebühr.',
+  },
+  nsc_dialog_staff: {
+    subject: 'Neue NSC-Nachricht: {{eventName}}',
+    body: '{{userName}} hat im NSC-Dialog zu "{{eventName}}" geschrieben. Antworten: {{link}}',
+  },
+  unpaid_reminder_orga: {
+    subject: 'Offene Zahlungen: {{eventName}} (Erinnerung {{reminderNumber}})',
+    body: 'Für "{{eventName}}" haben folgende per PDF angemeldete Personen noch nicht gezahlt:\n\n{{list}}\n\nBitte schreibt sie ggf. noch einmal an.',
+  },
+};
+
+export const EMAIL_SLOTS = SLOT_DEFINITIONS.map((slot) => ({ ...slot, defaultText: DEFAULT_TEXTS[slot.key] }));
 
 export const EMAIL_SLOT_KEYS = EMAIL_SLOTS.map((s) => s.key);
 
