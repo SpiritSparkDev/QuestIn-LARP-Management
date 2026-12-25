@@ -48,6 +48,54 @@
           </div>
         </dialog>
 
+        <dialog id="ticket-give-dialog">
+          <h3>Ticket weitergeben</h3>
+          <p class="lede" id="ticket-give-lede"></p>
+          <p class="sub" id="ticket-give-money"></p>
+          <fieldset id="ticket-give-refund" class="ticket-refund" hidden>
+            <legend>Falls die Orga den Preis später erstattet, geht das Geld an:</legend>
+            <label class="checkbox-row"><input type="radio" name="ticket-refund-to" value="giver" checked> mich</label>
+            <label class="checkbox-row"><input type="radio" name="ticket-refund-to" value="receiver"> die Person, die das Ticket übernimmt</label>
+            <p class="sub">Die andere Person sieht deine Auswahl, bevor sie das Ticket übernimmt.</p>
+            <p class="sub"><strong>Bei Zahlung über Stripe</strong> (z. B. Karte, Klarna, SEPA-Lastschrift): Stripe kann nur auf das Zahlungsmittel erstatten, mit dem ursprünglich bezahlt wurde. Soll jemand anderes das Geld bekommen, überweist die Orga es selbst und fragt dafür nach der Bankverbindung.</p>
+          </fieldset>
+          <p class="notice-warn" id="ticket-give-warning" hidden></p>
+          <div id="ticket-give-share" hidden>
+            <div class="ticket-code-row"><div><input id="ticket-give-code" type="text" readonly><label for="ticket-give-code">Code</label></div><button type="button" id="ticket-give-code-copy" class="btn-secondary">Kopieren</button></div>
+            <div class="ticket-code-row"><div><input id="ticket-give-link" type="text" readonly><label for="ticket-give-link">Link</label></div><button type="button" id="ticket-give-link-copy" class="btn-secondary">Kopieren</button></div>
+            <p class="sub">Wer den Code oder Link hat, kann das Ticket übernehmen. Gib ihn nur an die eine Person weiter.</p>
+          </div>
+          <div class="dialog-actions">
+            <button type="button" id="ticket-give-create">Code erzeugen</button>
+            <button type="button" id="ticket-give-native" hidden>Teilen</button>
+            <button type="button" id="ticket-give-revoke" class="btn-secondary" hidden>Code zurückziehen</button>
+            <button type="button" id="ticket-give-close" class="btn-ghost">Schließen</button>
+          </div>
+        </dialog>
+
+        <dialog id="ticket-redeem-dialog">
+          <h3>Ticket übernehmen</h3>
+          <form id="ticket-redeem-form">
+            <div id="ticket-redeem-enter">
+              <input id="ticket-redeem-code" type="text" required autocomplete="off" maxlength="20" placeholder="XXXX-XXXX-XXXX">
+              <label for="ticket-redeem-code">Ticket-Code</label>
+            </div>
+            <div id="ticket-redeem-preview" hidden>
+              <div id="ticket-redeem-summary"></div>
+              <div id="ticket-redeem-waiver" hidden>
+                <h4>AGB &amp; Einverständniserklärung</h4>
+                <div class="sub" id="ticket-redeem-waiver-text"></div>
+                <label class="checkbox-row"><input type="checkbox" id="ticket-redeem-waiver-checkbox"> Ich habe die AGB und die Einverständniserklärung gelesen und stimme zu.</label>
+              </div>
+            </div>
+            <div class="dialog-actions">
+              <button type="submit" id="ticket-redeem-check">Code prüfen</button>
+              <button type="submit" id="ticket-redeem-confirm" hidden>Ticket übernehmen</button>
+              <button type="button" id="ticket-redeem-close" class="btn-ghost">Abbrechen</button>
+            </div>
+          </form>
+        </dialog>
+
         <div class="tab-panel" id="dashboard-tab">
           <div class="dashboard-layout">
             <div class="dashboard-main">
@@ -560,6 +608,7 @@
                 <p class="sub" id="active-registration-as"></p>
                 <p class="sub" id="active-registration-extras" style="display:none;"></p>
                 <p class="sub" id="active-registration-lodging" style="display:none;"></p>
+                <p class="sub" id="active-registration-refund" hidden></p>
                 <p>
                   <span class="status-pill" id="active-registration-status"></span>
                   <span class="tag" id="active-registration-nsc-badge" style="display:none;"></span>
@@ -569,6 +618,13 @@
                 <button type="button" id="active-registration-character-btn" class="btn-secondary" style="display:none;">Charakter wechseln</button>
                 <button type="button" id="active-registration-lodging-btn" class="btn-secondary" style="display:none;">Unterkunft wählen</button>
                 <button type="button" id="active-registration-unregister-btn" class="btn-secondary" style="display:none;">Abmelden</button>
+                <button type="button" id="active-registration-give-btn" class="btn-secondary" hidden>Ticket weitergeben</button>
+              </div>
+
+              <div class="card" id="ticket-redeem-card" hidden>
+                <h2>Ticket übernehmen</h2>
+                <p class="sub">Gibt dir jemand sein Ticket weiter? Dann löse hier den Code ein.</p>
+                <button type="button" id="ticket-redeem-open" class="btn-secondary">Ticket-Code einlösen</button>
               </div>
 
               <div class="card" id="nsc-dialog-panel" style="display:none;">
@@ -789,6 +845,8 @@
     import { buildScanCode } from "/js/qrCode.js";
     import { buildEpcQrPayload } from "/js/epcQr.js";
     import { notify } from "/js/notifications.js";
+    import { rememberTicketCodeFromUrl, takePendingTicketCode, canGiveTicket, openGiveDialog, openRedeemDialog, initTicketTransfer } from "/js/ticketTransfer.js";
+    rememberTicketCodeFromUrl();
 
     function initTabs(tabsEl) {
       const buttons = [...tabsEl.querySelectorAll(".tab-btn")];
@@ -1629,6 +1687,7 @@
     let managedPersons = [];
     // Add-on "Kinder": managed persons can be marked as children (backend/registrations/children.js).
     let childrenEnabled = false;
+    let ticketTransferEnabled = false;
 
     function managedPersonStatusLabel(p) {
       if (!p.email) return "Ohne eigenes Konto (keine E-Mail nötig)";
@@ -2909,8 +2968,10 @@
     async function renderActiveRegistrationPanel() {
       const panel = document.getElementById("active-registration-panel");
       const empty = document.getElementById("active-registration-empty");
+      const redeemCard = document.getElementById("ticket-redeem-card");
       const activeEvent = events.find((e) => e.is_active);
       if (!activeEvent) {
+        redeemCard.hidden = true;
         panel.style.display = "none";
         empty.style.display = "none";
         return;
@@ -2918,6 +2979,8 @@
       const registration = currentRegistrations.find(
         (r) => r.eventId === activeEvent.id,
       );
+      // Whoever has a ticket of their own already can't take over another one (see backend/ticketTransfers).
+      redeemCard.hidden = !ticketTransferEnabled || Boolean(registration && (registration.paidAt && registration.status !== "cancelled" || ["confirmed", "checked_in", "checked_out"].includes(registration.status)));
       if (!registration) {
         panel.style.display = "none";
         empty.style.display = "";
@@ -2945,6 +3008,9 @@
       extrasEl.textContent = extrasText ? `Extras: ${extrasText} (${formatCents(registration.extrasCents ?? 0)})` : "";
       extrasEl.style.display = extrasText ? "" : "none";
 
+      const refundEl = document.getElementById("active-registration-refund");
+      refundEl.hidden = !registration.refundRecipientName || !registration.paidAt;
+      refundEl.textContent = `Übernommenes Ticket: Eine mögliche Erstattung geht an ${registration.refundRecipientName}.`;
       const lodgingEl = document.getElementById("active-registration-lodging");
       const lodgingBtn = document.getElementById("active-registration-lodging-btn");
       lodgingEl.style.display = "none";
@@ -2998,6 +3064,9 @@
       } else {
         unregisterBtn.style.display = "none";
       }
+      const giveBtn = document.getElementById("active-registration-give-btn");
+      giveBtn.hidden = !ticketTransferEnabled || !canGiveTicket(registration);
+      giveBtn.onclick = () => openGiveDialog(activeEvent, registration, childrenLeaveNote(activeEvent.id));
 
       panel.style.display = "";
       empty.style.display = "none";
@@ -3119,19 +3188,22 @@
       }
     }
 
+    // Children may only attend with their guardian: say so, but don't block.
+    function childrenLeaveNote(eventId) {
+      const children = childrenEnabled
+        ? managedPersons.filter((p) => p.isChild && (managedPersonRegistrations[p.id] ?? []).some((r) => r.eventId === eventId && r.status !== "cancelled"))
+        : [];
+      if (!children.length) return "";
+      return `Achtung: ${children.map((p) => p.name).join(", ")} ${children.length === 1 ? "ist als Kind" : "sind als Kinder"} zu diesem Event angemeldet und darf ohne dich nicht teilnehmen. Melde ${children.length === 1 ? "das Kind" : "die Kinder"} bitte ebenfalls ab oder sprich mit der Orga.`;
+    }
+
     async function unregister(eventId) {
       const confirmed = currentRegistrations.find((r) => r.eventId === eventId)?.status === "confirmed";
       const question = confirmed
         ? "Wirklich abmelden? Deine Anmeldung ist bereits bestätigt. Die Orga prüft die Abmeldung manuell, auch eine mögliche Erstattung der Ticketgebühr."
         : "Wirklich von diesem Event abmelden?";
-      // Children may only attend with their guardian: say so, but don't block.
-      const children = childrenEnabled
-        ? managedPersons.filter((p) => p.isChild && (managedPersonRegistrations[p.id] ?? []).some((r) => r.eventId === eventId && r.status !== "cancelled"))
-        : [];
-      const childrenNote = children.length
-        ? `\n\nAchtung: ${children.map((p) => p.name).join(", ")} ${children.length === 1 ? "ist als Kind" : "sind als Kinder"} zu diesem Event angemeldet und darf ohne dich nicht teilnehmen. Melde ${children.length === 1 ? "das Kind" : "die Kinder"} bitte ebenfalls ab oder sprich mit der Orga.`
-        : "";
-      if (!confirm(question + childrenNote)) return;
+      const childrenNote = childrenLeaveNote(eventId);
+      if (!confirm(question + (childrenNote && `\n\n${childrenNote}`))) return;
       try {
         const { manualReview } = await api.delete(`/events/${eventId}/register`);
         if (manualReview) notify("Du bist abgemeldet. Die Orga prüft das manuell und meldet sich wegen einer möglichen Erstattung.", "success");
@@ -4000,6 +4072,7 @@
       currentUserId = account.id;
       lodgingEnabled = account.lodgingEnabled === true;
       childrenEnabled = account.childrenEnabled === true;
+      ticketTransferEnabled = account.ticketTransferEnabled === true;
       document.querySelectorAll("[data-children-only]").forEach((el) => { el.hidden = !childrenEnabled; });
       renderRegistrationLodging();
       canEditCharacters = account.canEditCharacters;
@@ -4027,6 +4100,19 @@
       }
       await loadQrCode(account, events, currentRegistrations);
       renderEventBadge(events);
+
+      initTicketTransfer({ onChanged: async () => {
+        await Promise.all([loadCharacters(), loadRegistrations()]);
+        await loadQrCode(account, events, currentRegistrations);
+        goToTab("anmelden");
+      } });
+      const ticketCode = takePendingTicketCode();
+      if (ticketCode && ticketTransferEnabled) {
+        goToTab("anmelden");
+        openRedeemDialog(ticketCode);
+      } else if (ticketCode) {
+        notify("Die Ticketweitergabe ist zurzeit nicht aktiviert.", "error");
+      }
 
       const { characterBrowsingEnabled } = await api.get("/app-settings");
       document.getElementById("browse-characters-link").style.display = characterBrowsingEnabled ? "" : "none";

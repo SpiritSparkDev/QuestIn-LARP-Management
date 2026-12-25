@@ -118,6 +118,15 @@ async function buildExportText(userId) {
   }
   lines.push('');
 
+  const { rows: transfers } = await query(
+    `SELECT t.redeemed_at, t.from_user_id = $1 AS given, e.name AS event_name FROM ticket_transfers t JOIN events e ON e.id = t.event_id
+     WHERE t.redeemed_at IS NOT NULL AND $1 IN (t.from_user_id, t.to_user_id) ORDER BY t.redeemed_at`, [userId]);
+  if (transfers.length > 0) {
+    lines.push('=== Ticketweitergaben ===');
+    for (const t of transfers) lines.push(`- ${t.event_name}: Ticket ${t.given ? 'weitergegeben' : 'übernommen'} am ${new Date(t.redeemed_at).toLocaleString('de-DE')}`);
+    lines.push('');
+  }
+
   lines.push('=== Zahlungen ===');
   if (payments.length === 0) lines.push('(keine)');
   for (const p of payments) {

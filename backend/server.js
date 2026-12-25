@@ -38,6 +38,7 @@ import './accountFiles/routes.js';
 import './backup/routes.js';
 import './registrations/routes.js';
 import './registrations/checkinConfirm.js';
+import './ticketTransfers/routes.js';
 import './nscDialog/routes.js';
 import './lodging/routes.js';
 import './groupTree/routes.js';

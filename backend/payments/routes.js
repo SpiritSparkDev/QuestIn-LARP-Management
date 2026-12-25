@@ -14,6 +14,7 @@ import { getSumupConfig, createSumupCheckout, getSumupCheckout } from './sumupCl
 import { getPaypalConfig, createPaypalOrder, capturePaypalOrder, completedCapture, isPaypalOrderId } from './paypalClient.js';
 import { getPaymentSettingsForUse, getPaymentSettings, getBankInfo, getBankReferenceTemplate, getBankGroupReferenceTemplate } from '../paymentSettings/repository.js';
 import { buildPaymentReference, buildGroupPaymentReference } from './reference.js';
+import { ticketHolder } from '../ticketTransfers/holder.js';
 import { canRegisterFor } from '../managedPersons/repository.js';
 import { getAppSettings } from '../appSettings/repository.js';
 import { topUpFromStripe, findActiveAccountForUser } from '../tavern/repository.js';
@@ -673,10 +674,12 @@ router.post('/webhooks/sumup/:secret', async ({ req, params }) => {
     }
     return { status: 200, body: { received: true } };
   }
-  const [eventId, userId] = sumupReference.split(':');
-  if (!UUID.test(eventId ?? '') || !UUID.test(userId ?? '')) return { status: 200, body: { received: true } };
+  const [eventId, payerId] = sumupReference.split(':');
+  if (!UUID.test(eventId ?? '') || !UUID.test(payerId ?? '')) return { status: 200, body: { received: true } };
   const paidCents = Math.round(Number(checkout.amount) * 100);
+  let userId = payerId;
   try {
+    userId = await ticketHolder(eventId, payerId);
     const { rows } = await query('SELECT amount_due_cents FROM registrations WHERE event_id = $1 AND user_id = $2', [eventId, userId]);
     // Only a payment that covers the open amount ends the open balance.
     if (rows.length === 0 || rows[0].amount_due_cents == null || paidCents < rows[0].amount_due_cents) {
@@ -713,7 +716,7 @@ router.post('/webhooks/stripe', async ({ req }) => {
   const isPaidNow = event.type === 'checkout.session.completed' && session.payment_status === 'paid';
   if (isPaidNow || event.type === 'checkout.session.async_payment_succeeded') {
     const reference = session.client_reference_id || '';
-    const [eventId, userId] = reference.split(':');
+    const [eventId, payerId] = reference.split(':');
     if (reference.startsWith(TAVERN_REFERENCE_PREFIX)) {
       try {
         await topUpFromStripe(reference.slice(TAVERN_REFERENCE_PREFIX.length), {
@@ -738,8 +741,10 @@ router.post('/webhooks/stripe', async ({ req }) => {
       } catch (err) {
         logger.error('failed to record stripe group payment', { error: err.message, groupPaymentId, sessionId: session.id });
       }
-    } else if (eventId && userId) {
+    } else if (eventId && payerId) {
+      let userId = payerId;
       try {
+        userId = await ticketHolder(eventId, payerId);
         // The session was priced when it was created; the amount due may have grown since (extras booked later).
         const { rows: dueRows } = await query('SELECT amount_due_cents FROM registrations WHERE event_id = $1 AND user_id = $2', [eventId, userId]);
         const due = dueRows[0]?.amount_due_cents;
@@ -811,9 +816,13 @@ router.post('/events/:eventId/registrations/:userId/refund', requireAuth(require
   }
 
   const { rows } = await query(
-    `SELECT amount_cents, method, stripe_payment_intent_id FROM payments
-     WHERE event_id = $1 AND user_id = $2 AND refunded_at IS NULL
-     ORDER BY created_at DESC LIMIT 1`,
+    `SELECT p.amount_cents, p.method, p.stripe_payment_intent_id,
+            COALESCE(p.paid_by_user_id, p.user_id) <> COALESCE(r.refund_user_id, r.user_id) AS other_recipient,
+            u.first_name, u.last_name, u.nickname
+     FROM payments p JOIN registrations r ON r.user_id = p.user_id AND r.event_id = p.event_id
+     JOIN users u ON u.id = COALESCE(r.refund_user_id, r.user_id)
+     WHERE p.event_id = $1 AND p.user_id = $2 AND p.refunded_at IS NULL
+     ORDER BY p.created_at DESC LIMIT 1`,
     [params.eventId, params.userId]
   );
   if (rows.length === 0) return { status: 404, body: { error: 'Keine (nicht bereits erstattete) Zahlung gefunden.' } };
@@ -823,12 +832,20 @@ router.post('/events/:eventId/registrations/:userId/refund', requireAuth(require
     return { status: 400, body: { error: 'amountCents darf den bezahlten Betrag nicht übersteigen.' } };
   }
 
-  if (payment.method === 'stripe_bank_transfer') {
+  // After a Ticketweitergabe the refund may be promised to someone other than the payer. Stripe can only pay back
+  // to the original means of payment, so staff send the money themselves and `manual` just books it.
+  const manual = payment.other_recipient && body.manual === true;
+  if (payment.other_recipient && !manual && payment.method.startsWith('stripe_')) {
+    const name = displayName({ firstName: payment.first_name, lastName: payment.last_name, nickname: payment.nickname });
+    return { status: 409, body: { code: 'REFUND_RECIPIENT', error: `Laut Ticketweitergabe geht die Erstattung an ${name}. Über Stripe ginge das Geld aber an die Person zurück, die ursprünglich bezahlt hat. Bitte überweise den Betrag selbst an ${name}.` } };
+  }
+
+  if (!manual && payment.method === 'stripe_bank_transfer') {
     return { status: 409, body: { error: 'Stripe-Banküberweisungen bitte im Stripe-Dashboard erstatten (Kundenguthaben/Banküberweisung), das lässt sich hier nicht automatisch abbilden.' } };
   }
 
   let stripeRefundId = null;
-  if (['stripe_card', 'stripe_paypal', 'stripe_klarna', 'stripe_sepa_debit'].includes(payment.method)) {
+  if (!manual && ['stripe_card', 'stripe_paypal', 'stripe_klarna', 'stripe_sepa_debit'].includes(payment.method)) {
     if (!payment.stripe_payment_intent_id) {
       return {
         status: 409,

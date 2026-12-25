@@ -74,6 +74,7 @@ const ACTION_LABELS = {
   'registration.created': 'Event-Anmeldung',
   'registration.cancelled': 'Anmeldung storniert',
   'registration.admin_create': 'Anmeldung durch Orga',
+  'registration.transferred': 'Ticket weitergegeben',
   'checkin.confirm': 'Check-in-Angaben bestätigt',
   'payment.received': 'Zahlung eingegangen',
   'auth.password_changed': 'Passwort geändert',
@@ -127,6 +128,7 @@ function describe(entry) {
       return `${d.label ?? d.field} bei „${d.characterName}“${entry.subjectName ? ` (${entry.subjectName})` : ''}: ${JSON.stringify(d.from)} → ${JSON.stringify(d.to)}`;
     case 'registration.created': return `${d.eventName ?? ''} · ${d.conRole ?? ''}${d.waitlisted ? ' · Warteliste' : ''}${who}`;
     case 'registration.cancelled': return `${d.self ? 'selbst abgemeldet' : 'von Orga storniert'}${who}`;
+    case 'registration.transferred': return `${d.eventName ?? ''} · von ${entry.subjectName ?? '–'} an ${entry.actorName ?? '–'}${d.paid ? ' · bezahlt' : ' · noch offen'}${d.refundTo ? ` · Erstattung an ${d.refundName ?? entry.actorName ?? '–'}` : ''}`;
     case 'payment.received': return `${euro(d.amountCents)} · ${PAYMENT_KINDS[d.kind] ?? d.kind ?? ''} · ${d.provider ?? ''}${who}`;
     case 'payment.refunded': return `${euro(d.amountCents)}${who}`;
     case 'payment.overpaid': return `${euro(d.amountCents)} schon anders bezahlt · ${d.provider ?? ''}${who}`;

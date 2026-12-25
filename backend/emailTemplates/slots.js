@@ -96,6 +96,37 @@ const SLOT_DEFINITIONS = [
     extraFields: [{ key: 'eventName', label: 'Eventname', example: 'Beispiel-Con' }],
   },
   {
+    key: 'ticket_given',
+    category: 'registration',
+    label: 'Ticket weitergegeben',
+    description: 'An die abgebende Person, sobald jemand ihren Weitergabe-Code eingelöst hat.',
+    supportsAccount: true,
+    extraFields: [
+      { key: 'eventName', label: 'Eventname', example: 'Beispiel-Con' },
+      { key: 'receiverName', label: 'Name der Person, die das Ticket übernommen hat', example: 'Erika Musterfrau' },
+      { key: 'refundName', label: 'Wer eine mögliche Erstattung bekommt (leer, wenn nichts bezahlt ist; für {{#if refundName}})', example: 'Max Mustermann' },
+      { key: 'stripeOriginal', label: 'Wahr, wenn eine Erstattung über Stripe auf das Zahlungsmittel dieser Person zurückgeht (für {{#if stripeOriginal}})', example: 'true' },
+      { key: 'stripeTransfer', label: 'Wahr, wenn über Stripe eine andere Person bezahlt hat und die Orga selbst überweist (für {{#if stripeTransfer}})', example: '' },
+    ],
+  },
+  {
+    key: 'ticket_received',
+    category: 'registration',
+    label: 'Ticket übernommen',
+    description: 'An die Person, die ein Ticket per Weitergabe-Code übernommen hat.',
+    linkSummary: 'Kontolink: eigene Anmeldung ansehen und ergänzen (account.html)',
+    supportsAccount: true,
+    extraFields: [
+      { key: 'eventName', label: 'Eventname', example: 'Beispiel-Con' },
+      { key: 'giverName', label: 'Name der Person, die das Ticket abgegeben hat', example: 'Max Mustermann' },
+      { key: 'paid', label: 'Wahr, wenn das Ticket schon bezahlt ist (für {{#if paid}})', example: 'true' },
+      { key: 'refundName', label: 'Wer eine mögliche Erstattung bekommt (leer, wenn nichts bezahlt ist; für {{#if refundName}})', example: 'Max Mustermann' },
+      { key: 'stripeOriginal', label: 'Wahr, wenn eine Erstattung über Stripe auf das Zahlungsmittel dieser Person zurückgeht (für {{#if stripeOriginal}})', example: 'true' },
+      { key: 'stripeTransfer', label: 'Wahr, wenn über Stripe eine andere Person bezahlt hat und die Orga selbst überweist (für {{#if stripeTransfer}})', example: '' },
+      { key: 'link', label: 'Link zur Anmeldung', required: true, example: '/account.html#anmelden' },
+    ],
+  },
+  {
     key: 'guest_ticket',
     category: 'registration',
     label: 'Direktanmeldung eingegangen (Ticket)',
@@ -236,6 +267,10 @@ const SLOT_DEFINITIONS = [
 // (backend/emailTemplates/send.js renders it with the same `extra` fields),
 // and the admin page offers it as the starting point for a new template --
 // so an admin sees which links and blocks the system mail carries.
+// A paid ticket that changed hands (backend/ticketTransfers): what Stripe can and can't do with a refund.
+const STRIPE_ORIGINAL = 'Bezahlt wurde über Stripe, die Erstattung kommt deshalb auf das Zahlungsmittel zurück, mit dem bezahlt wurde.';
+const STRIPE_TRANSFER = 'Bezahlt wurde über Stripe. Stripe kann nur auf das Zahlungsmittel erstatten, mit dem ursprünglich bezahlt wurde, und das gehört einer anderen Person. Die Orga überweist {{refundName}} das Geld deshalb selbst und fragt dafür nach der Bankverbindung.';
+
 const DEFAULT_TEXTS = {
   verification: {
     subject: 'Bitte bestätige deine E-Mail-Adresse',
@@ -269,6 +304,17 @@ const DEFAULT_TEXTS = {
   waitlist_promoted: {
     subject: 'Ein Platz ist frei geworden: {{eventName}}',
     body: 'Für "{{eventName}}" ist ein Platz frei geworden — deine Anmeldung wurde von der Warteliste in die reguläre Anmeldung übernommen und wird nun wie gewohnt von der Orga bearbeitet.',
+  },
+  ticket_given: {
+    subject: 'Dein Ticket wurde übernommen: {{eventName}}',
+    body: '{{receiverName}} hat dein Ticket für "{{eventName}}" übernommen. Du bist damit nicht mehr angemeldet. '
+      + 'Den Ausgleich des Ticketpreises klärt ihr direkt untereinander.{{#if refundName}} Sollte die Orga den Preis später erstatten, geht das Geld an {{refundName}}.{{/if}}{{#if stripeOriginal}} ' + STRIPE_ORIGINAL + '{{/if}}{{#if stripeTransfer}} ' + STRIPE_TRANSFER + '{{/if}}',
+  },
+  ticket_received: {
+    subject: 'Du hast ein Ticket übernommen: {{eventName}}',
+    body: 'Du hast das Ticket von {{giverName}} für "{{eventName}}" übernommen. '
+      + '{{#if paid}}Es ist bereits bezahlt. Den Ausgleich des Ticketpreises klärt ihr direkt untereinander.{{else}}Es ist noch nicht bezahlt.{{/if}}{{#if refundName}} Sollte die Orga den Preis später erstatten, geht das Geld an {{refundName}}.{{/if}}{{#if stripeOriginal}} ' + STRIPE_ORIGINAL + '{{/if}}{{#if stripeTransfer}} ' + STRIPE_TRANSFER + '{{/if}}'
+      + ' Bitte prüfe deine Angaben und trage, falls nötig, deinen Charakter nach: {{link}}',
   },
   guest_ticket: {
     subject: 'Dein Ticket für {{eventName}}',
