@@ -14,6 +14,7 @@ import { getSumupConfig, createSumupCheckout, getSumupCheckout } from './sumupCl
 import { getPaypalConfig, createPaypalOrder, capturePaypalOrder, completedCapture, isPaypalOrderId } from './paypalClient.js';
 import { getPaymentSettingsForUse, getPaymentSettings, getBankInfo, getBankReferenceTemplate, getBankGroupReferenceTemplate } from '../paymentSettings/repository.js';
 import { buildPaymentReference, buildGroupPaymentReference } from './reference.js';
+import { ticketHolder } from '../ticketTransfers/holder.js';
 import { canRegisterFor } from '../managedPersons/repository.js';
 import { getAppSettings } from '../appSettings/repository.js';
 import { topUpFromStripe, findActiveAccountForUser } from '../tavern/repository.js';
@@ -673,10 +674,12 @@ router.post('/webhooks/sumup/:secret', async ({ req, params }) => {
     }
     return { status: 200, body: { received: true } };
   }
-  const [eventId, userId] = sumupReference.split(':');
-  if (!UUID.test(eventId ?? '') || !UUID.test(userId ?? '')) return { status: 200, body: { received: true } };
+  const [eventId, payerId] = sumupReference.split(':');
+  if (!UUID.test(eventId ?? '') || !UUID.test(payerId ?? '')) return { status: 200, body: { received: true } };
   const paidCents = Math.round(Number(checkout.amount) * 100);
+  let userId = payerId;
   try {
+    userId = await ticketHolder(eventId, payerId);
     const { rows } = await query('SELECT amount_due_cents FROM registrations WHERE event_id = $1 AND user_id = $2', [eventId, userId]);
     // Only a payment that covers the open amount ends the open balance.
     if (rows.length === 0 || rows[0].amount_due_cents == null || paidCents < rows[0].amount_due_cents) {
@@ -713,7 +716,7 @@ router.post('/webhooks/stripe', async ({ req }) => {
   const isPaidNow = event.type === 'checkout.session.completed' && session.payment_status === 'paid';
   if (isPaidNow || event.type === 'checkout.session.async_payment_succeeded') {
     const reference = session.client_reference_id || '';
-    const [eventId, userId] = reference.split(':');
+    const [eventId, payerId] = reference.split(':');
     if (reference.startsWith(TAVERN_REFERENCE_PREFIX)) {
       try {
         await topUpFromStripe(reference.slice(TAVERN_REFERENCE_PREFIX.length), {
@@ -738,8 +741,10 @@ router.post('/webhooks/stripe', async ({ req }) => {
       } catch (err) {
         logger.error('failed to record stripe group payment', { error: err.message, groupPaymentId, sessionId: session.id });
       }
-    } else if (eventId && userId) {
+    } else if (eventId && payerId) {
+      let userId = payerId;
       try {
+        userId = await ticketHolder(eventId, payerId);
         // The session was priced when it was created; the amount due may have grown since (extras booked later).
         const { rows: dueRows } = await query('SELECT amount_due_cents FROM registrations WHERE event_id = $1 AND user_id = $2', [eventId, userId]);
         const due = dueRows[0]?.amount_due_cents;

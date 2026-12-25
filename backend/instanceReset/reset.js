@@ -21,7 +21,7 @@ export const DATA_TABLES = [
   'tavern_transactions', 'tavern_accounts', 'tavern_items',
   'paypal_orders', 'payments', 'group_payments', 'nsc_dialog_messages',
   'character_change_reviews', 'character_files',
-  'invitations', 'group_invitations', 'group_join_codes',
+  'invitations', 'group_invitations', 'group_join_codes', 'ticket_transfers',
   'registrations', 'characters', 'event_lodgings', 'event_mailings', 'mail_optouts',
   'pdf_imports', 'snapshot_log', 'offline_merges', 'sync_conflicts',
   'events', 'email_log', 'mail_outbox', 'hub_directory_cache', 'hub_link_requests', 'hub_profile_snapshots', 'guest_account_requests', 'audit_log',

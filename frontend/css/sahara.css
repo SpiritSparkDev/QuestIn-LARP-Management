@@ -5982,3 +5982,20 @@ select.status-select {
 .directory-genres { border: 0; margin: 0 0 18px; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 18px; }
 .directory-genres legend { font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--on-surface-variant); margin-bottom: 6px; width: 100%; }
 .directory-genres label { margin: 0; text-transform: none; letter-spacing: 0; font-weight: 400; font-size: 14px; color: var(--on-surface); }
+
+/* ---------- Ticketweitergabe ---------- */
+
+.ticket-code-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.ticket-code-row > div { flex: 1; min-width: 0; }
+.ticket-code-row input { width: 100%; }
+#ticket-give-code, #ticket-redeem-code { font-family: monospace; font-size: 18px; letter-spacing: 0.06em; }
+#ticket-redeem-code { text-transform: uppercase; }
+#ticket-redeem-waiver-text { max-height: 30vh; overflow-y: auto; }
+.ticket-summary { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; margin: 0 0 12px; }
+.ticket-summary dt { color: var(--on-surface-variant); }
+.ticket-summary dd { margin: 0; font-weight: 600; }

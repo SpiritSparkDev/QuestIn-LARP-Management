@@ -96,6 +96,31 @@ const SLOT_DEFINITIONS = [
     extraFields: [{ key: 'eventName', label: 'Eventname', example: 'Beispiel-Con' }],
   },
   {
+    key: 'ticket_given',
+    category: 'registration',
+    label: 'Ticket weitergegeben',
+    description: 'An die abgebende Person, sobald jemand ihren Weitergabe-Code eingelöst hat.',
+    supportsAccount: true,
+    extraFields: [
+      { key: 'eventName', label: 'Eventname', example: 'Beispiel-Con' },
+      { key: 'receiverName', label: 'Name der Person, die das Ticket übernommen hat', example: 'Erika Musterfrau' },
+    ],
+  },
+  {
+    key: 'ticket_received',
+    category: 'registration',
+    label: 'Ticket übernommen',
+    description: 'An die Person, die ein Ticket per Weitergabe-Code übernommen hat.',
+    linkSummary: 'Kontolink: eigene Anmeldung ansehen und ergänzen (account.html)',
+    supportsAccount: true,
+    extraFields: [
+      { key: 'eventName', label: 'Eventname', example: 'Beispiel-Con' },
+      { key: 'giverName', label: 'Name der Person, die das Ticket abgegeben hat', example: 'Max Mustermann' },
+      { key: 'paid', label: 'Wahr, wenn das Ticket schon bezahlt ist (für {{#if paid}})', example: 'true' },
+      { key: 'link', label: 'Link zur Anmeldung', required: true, example: '/account.html#anmelden' },
+    ],
+  },
+  {
     key: 'guest_ticket',
     category: 'registration',
     label: 'Direktanmeldung eingegangen (Ticket)',
@@ -269,6 +294,17 @@ const DEFAULT_TEXTS = {
   waitlist_promoted: {
     subject: 'Ein Platz ist frei geworden: {{eventName}}',
     body: 'Für "{{eventName}}" ist ein Platz frei geworden — deine Anmeldung wurde von der Warteliste in die reguläre Anmeldung übernommen und wird nun wie gewohnt von der Orga bearbeitet.',
+  },
+  ticket_given: {
+    subject: 'Dein Ticket wurde übernommen: {{eventName}}',
+    body: '{{receiverName}} hat dein Ticket für "{{eventName}}" übernommen. Du bist damit nicht mehr angemeldet. '
+      + 'Den Ausgleich des Ticketpreises klärt ihr direkt untereinander.',
+  },
+  ticket_received: {
+    subject: 'Du hast ein Ticket übernommen: {{eventName}}',
+    body: 'Du hast das Ticket von {{giverName}} für "{{eventName}}" übernommen. '
+      + '{{#if paid}}Es ist bereits bezahlt. Den Ausgleich des Ticketpreises klärt ihr direkt untereinander.{{else}}Es ist noch nicht bezahlt.{{/if}}'
+      + ' Bitte prüfe deine Angaben und trage, falls nötig, deinen Charakter nach: {{link}}',
   },
   guest_ticket: {
     subject: 'Dein Ticket für {{eventName}}',

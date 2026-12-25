@@ -176,6 +176,17 @@ export async function sendWaitlistPromotedEmail(to, { eventName, userId }, { tra
   return deliver(transporter, from, to, rendered);
 }
 
+export async function sendTicketGivenEmail(to, { eventName, receiverName, userId }, { transporter, from }) {
+  const rendered = await renderSlotEmail('ticket_given', { userId, extra: { eventName, receiverName } });
+  return deliver(transporter, from, to, rendered);
+}
+
+export async function sendTicketReceivedEmail(to, { eventName, giverName, paid, userId }, { transporter, from }) {
+  const link = `${await baseUrl()}/account.html#anmelden`;
+  const rendered = await renderSlotEmail('ticket_received', { userId, extra: { eventName, giverName, paid, link } });
+  return deliver(transporter, from, to, rendered);
+}
+
 export async function sendPaymentReminderEmail(to, { eventName, amountDueCents, payUrl, userId }, { transporter, from }) {
   const amount = `${(amountDueCents / 100).toFixed(2).replace('.', ',')} €`;
   const rendered = await renderSlotEmail('payment_reminder', { userId, extra: { eventName, amount, payUrl } });

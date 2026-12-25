@@ -5,6 +5,7 @@ import { logAudit } from '../audit/repository.js';
 import { logger } from '../logger.js';
 import { baseUrl, sendPaymentReceivedEmail } from '../auth/mailer.js';
 import { getEvent } from '../events/repository.js';
+import { ticketHolder } from '../ticketTransfers/holder.js';
 
 function mapRegistrationRow(r) {
   return { userId: r.user_id, eventId: r.event_id, amountDueCents: r.amount_due_cents, paidAt: r.paid_at };
@@ -265,7 +266,9 @@ export async function recordGroupPayment({ groupPaymentId, method, provider, pai
     logger.error('group payment not booked (unknown group payment)', { groupPaymentId, providerReference });
     return false;
   }
-  const { event_id: eventId, user_ids: userIds } = groups[0];
+  const eventId = groups[0].event_id;
+  // Someone may have handed their ticket on since the payment was started.
+  const userIds = [...new Set(await Promise.all(groups[0].user_ids.map((id) => ticketHolder(eventId, id))))];
   const { rows: open } = await query(
     'SELECT user_id, amount_due_cents FROM registrations WHERE event_id = $1 AND user_id = ANY($2) AND paid_at IS NULL AND amount_due_cents > 0',
     [eventId, userIds]
