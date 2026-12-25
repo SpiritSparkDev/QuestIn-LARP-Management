@@ -81,7 +81,7 @@ test('a paid ticket moves to a waitlisted person, past the queue, and stays paid
     assert.equal(preview.body.paid, true);
     assert.equal(preview.body.ownRegistration.status, 'waitlisted');
 
-    assert.deepEqual(preview.body.refund, { to: 'giver', name: 'Anna Ticket' });
+    assert.deepEqual(preview.body.refund, { to: 'giver', name: 'Anna Ticket', stripe: null });
     assert.equal((await api('POST', '/ticket-transfers/redeem', receiver, { code })).body.code, 'TERMS_CHANGED', 'the refund terms have to be confirmed');
     assert.equal((await api('POST', '/ticket-transfers/redeem', receiver, { code, refundTo: 'giver' })).status, 200);
     assert.equal(await registration(eventId, giver), undefined);
@@ -270,6 +270,11 @@ test('the giver decides who gets a refund; it is kept over further handovers and
     const changed = (await give(a, 'receiver')).body.transfer;
     assert.equal(changed.code, first.code, 'the choice can change while the code is open');
     assert.equal(changed.refundTo, 'receiver');
+    const refundShown = async () => (await api('POST', '/ticket-transfers/preview', b, { code: first.code })).body.refund;
+    assert.equal((await refundShown()).stripe, 'transfer');
+    await give(a, 'giver');
+    assert.equal((await refundShown()).stripe, 'original');
+    await give(a, 'receiver');
     assert.equal((await api('POST', '/ticket-transfers/redeem', b, { code: first.code, refundTo: 'giver' })).body.code, 'TERMS_CHANGED');
     assert.equal((await api('POST', '/ticket-transfers/redeem', b, { code: first.code, refundTo: 'receiver' })).status, 200);
     assert.equal((await registration(eventId, b)).refund_user_id, null);
@@ -290,7 +295,7 @@ test('the giver decides who gets a refund; it is kept over further handovers and
     assert.equal((await registration(eventId, c)).refund_user_id, b.id);
     assert.equal((await api('GET', '/registrations', c)).body[0].refundRecipientName, 'Ben Ticket');
     const back = (await give(c, 'receiver')).body.transfer.code;
-    assert.deepEqual((await api('POST', '/ticket-transfers/preview', a, { code: back })).body.refund, { to: 'other', name: 'Ben Ticket' });
+    assert.deepEqual((await api('POST', '/ticket-transfers/preview', a, { code: back })).body.refund, { to: 'other', name: 'Ben Ticket', stripe: 'transfer' });
 
     const manual = await api('POST', `/events/${eventId}/registrations/${c.id}/refund`, staff, { manual: true });
     assert.equal(manual.status, 200, JSON.stringify(manual.body));
@@ -299,4 +304,16 @@ test('the giver decides who gets a refund; it is kept over further handovers and
     assert.ok(rows[0].refunded_at);
     assert.equal(rows[0].paid_by_user_id, a.id);
   });
+});
+
+test('the mails say who gets a refund and what Stripe can not do', async () => {
+  const { renderSlotEmail } = await import('../../backend/emailTemplates/send.js');
+  for (const slot of ['ticket_given', 'ticket_received']) {
+    const extra = { eventName: 'Con', receiverName: 'Ben', giverName: 'Anna', paid: true, refundName: 'Ben', link: 'https://x.example' };
+    const { body } = await renderSlotEmail(slot, { extra: { ...extra, stripeOriginal: false, stripeTransfer: true } });
+    assert.match(body, /geht das Geld an Ben\. Bezahlt wurde über Stripe\. Stripe kann nur auf das Zahlungsmittel erstatten/);
+    assert.match(body, /überweist Ben das Geld deshalb selbst/);
+    const other = (await renderSlotEmail(slot, { extra: { ...extra, stripeOriginal: false, stripeTransfer: false } })).body;
+    assert.doesNotMatch(other, /Stripe/);
+  }
 });

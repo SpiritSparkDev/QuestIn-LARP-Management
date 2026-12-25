@@ -53,23 +53,32 @@ async function loadRegistration(run, eventId, userId, { lock = false } = {}) {
     `SELECT r.*, u.is_child, u.first_name, u.last_name, u.nickname, l.name AS lodging_name,
             ru.first_name AS refund_first_name, ru.last_name AS refund_last_name, ru.nickname AS refund_nickname,
             EXISTS (SELECT 1 FROM payments p WHERE p.user_id = r.user_id AND p.event_id = r.event_id AND p.refunded_at IS NULL) AS has_open_payment,
+            pay.method AS payment_method, pay.payer_id,
             COALESCE((SELECT p.refund_amount_cents >= p.amount_cents FROM payments p
                       WHERE p.user_id = r.user_id AND p.event_id = r.event_id ORDER BY p.created_at DESC LIMIT 1), false) AS fully_refunded
      FROM registrations r JOIN users u ON u.id = r.user_id LEFT JOIN event_lodgings l ON l.id = r.lodging_id
      LEFT JOIN users ru ON ru.id = r.refund_user_id
+     LEFT JOIN LATERAL (SELECT p.method, COALESCE(p.paid_by_user_id, p.user_id) AS payer_id FROM payments p
+                        WHERE p.user_id = r.user_id AND p.event_id = r.event_id AND p.refunded_at IS NULL
+                        ORDER BY p.created_at DESC LIMIT 1) pay ON true
      WHERE r.event_id = $1 AND r.user_id = $2${lock ? ' FOR UPDATE OF r' : ''}`, [eventId, userId]);
   return rows[0] ?? null;
 }
 
 const personName = (row, prefix = '') => displayName({ firstName: row[`${prefix}first_name`], lastName: row[`${prefix}last_name`], nickname: row[`${prefix}nickname`] });
 
-// Who gets a possible refund once the ticket has changed hands: { to, userId, name }, or null when nothing was paid.
+// Who gets a possible refund once the ticket has changed hands: { to, userId, name, stripe }, or null when nothing was paid.
+// `stripe`: 'original' = Stripe pays it back to the recipient's own means of payment, 'transfer' = Stripe would pay the
+// wrong person, so the Orga sends the money itself (see POST …/refund), null = not paid through Stripe.
 // The giver decides, unless an earlier handover already promised it to somebody else.
 function refundTerms(ticket, transfer, receiverId) {
   if (!ticket.paid_at || !(ticket.amount_due_cents > 0)) return null;
   const userId = ticket.refund_user_id ?? (transfer.refund_to === 'receiver' ? receiverId : ticket.user_id);
-  if (userId === receiverId) return { to: 'receiver', userId, name: null };
-  return userId === ticket.user_id ? { to: 'giver', userId, name: personName(ticket) } : { to: 'other', userId, name: personName(ticket, 'refund_') };
+  const stripe = !ticket.payment_method?.startsWith('stripe_') ? null : ticket.payer_id === userId ? 'original' : 'transfer';
+  if (userId === receiverId) return { to: 'receiver', userId, name: null, stripe };
+  return userId === ticket.user_id
+    ? { to: 'giver', userId, name: personName(ticket), stripe }
+    : { to: 'other', userId, name: personName(ticket, 'refund_'), stripe };
 }
 
 async function toShare(row) {
@@ -175,7 +184,7 @@ export async function previewTransfer(code, userId) {
     conRole: ticket.con_role,
     status: ticket.status,
     paid: Boolean(ticket.paid_at),
-    refund: refund && { to: refund.to, name: refund.name },
+    refund: refund && { to: refund.to, name: refund.name, stripe: refund.stripe },
     conPayer: ticket.con_payer,
     amountDueCents,
     extras: Object.entries(ticket.extras ?? {}).map(([id, quantity]) => ({ quantity, name: event.extras?.find((e) => e.id === id)?.name ?? 'Extra' })),
@@ -248,9 +257,10 @@ function notifyTransferred({ eventName, giverId, paid, refund }, receiverId) {
       const nameOf = (r) => personName(r ?? {});
       const [giver, receiver] = [person(giverId), person(receiverId)];
       const refundName = refund ? refund.name ?? nameOf(receiver) : '';
+      const refundInfo = { refundName, stripeOriginal: refund?.stripe === 'original', stripeTransfer: refund?.stripe === 'transfer' };
       const transport = await getTransporterAndFrom();
-      if (giver?.email) await sendTicketGivenEmail(giver.email, { eventName, receiverName: nameOf(receiver), refundName, userId: giverId }, transport);
-      if (receiver?.email) await sendTicketReceivedEmail(receiver.email, { eventName, giverName: nameOf(giver), paid, refundName, userId: receiverId }, transport);
+      if (giver?.email) await sendTicketGivenEmail(giver.email, { eventName, receiverName: nameOf(receiver), ...refundInfo, userId: giverId }, transport);
+      if (receiver?.email) await sendTicketReceivedEmail(receiver.email, { eventName, giverName: nameOf(giver), paid, ...refundInfo, userId: receiverId }, transport);
     } catch (err) {
       logger.error('failed to send ticket transfer notification', { error: err.message, giverId, receiverId });
     }

@@ -112,11 +112,17 @@ function previewHtml(p) {
     ...(p.lodgingName ? [['Unterkunft', p.lodgingName]] : []),
   ];
   const own = p.ownRegistration;
+  const whom = p.refund?.to === 'receiver' ? 'dir' : p.refund?.name;
+  const stripe = {
+    original: 'Bezahlt wurde über Stripe. Eine Erstattung kommt deshalb auf das Zahlungsmittel zurück, mit dem bezahlt wurde.',
+    transfer: `Bezahlt wurde über Stripe. Stripe kann nur auf das Zahlungsmittel erstatten, mit dem ursprünglich bezahlt wurde, und das gehört einer anderen Person. Die Orga überweist ${whom} das Geld im Fall einer Erstattung deshalb selbst und fragt dafür nach der Bankverbindung.`,
+  }[p.refund?.stripe] ?? '';
   const replaces = own && own.status !== 'cancelled'
     ? `Deine bisherige Anmeldung (${statusLabel(own.status)}) wird durch dieses Ticket ersetzt.${own.conRole !== p.conRole ? ` Du bist dann als ${ROLE_LABELS[p.conRole] ?? p.conRole} statt als ${ROLE_LABELS[own.conRole] ?? own.conRole} angemeldet, dein Charakter muss neu gewählt werden.` : ''}`
     : '';
   return `<dl class="ticket-summary">${rows.map(([k, v]) => `<dt>${escapeHtml(k)}</dt><dd>${escapeHtml(v)}</dd>`).join('')}</dl>
     ${replaces ? `<p class="notice-info"><span class="material-symbols-outlined" aria-hidden="true">info</span><span>${escapeHtml(replaces)}</span></p>` : ''}
+    ${stripe ? `<p class="sub">${escapeHtml(stripe)}</p>` : ''}
     ${p.paid ? '<p class="sub">Den Ausgleich des Ticketpreises klärt ihr direkt untereinander.</p>' : ''}`;
 }
 

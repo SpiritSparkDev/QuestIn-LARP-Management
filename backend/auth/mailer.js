@@ -176,14 +176,14 @@ export async function sendWaitlistPromotedEmail(to, { eventName, userId }, { tra
   return deliver(transporter, from, to, rendered);
 }
 
-export async function sendTicketGivenEmail(to, { eventName, receiverName, refundName, userId }, { transporter, from }) {
-  const rendered = await renderSlotEmail('ticket_given', { userId, extra: { eventName, receiverName, refundName } });
+export async function sendTicketGivenEmail(to, { eventName, receiverName, refundName, stripeOriginal, stripeTransfer, userId }, { transporter, from }) {
+  const rendered = await renderSlotEmail('ticket_given', { userId, extra: { eventName, receiverName, refundName, stripeOriginal, stripeTransfer } });
   return deliver(transporter, from, to, rendered);
 }
 
-export async function sendTicketReceivedEmail(to, { eventName, giverName, paid, refundName, userId }, { transporter, from }) {
+export async function sendTicketReceivedEmail(to, { eventName, giverName, paid, refundName, stripeOriginal, stripeTransfer, userId }, { transporter, from }) {
   const link = `${await baseUrl()}/account.html#anmelden`;
-  const rendered = await renderSlotEmail('ticket_received', { userId, extra: { eventName, giverName, paid, refundName, link } });
+  const rendered = await renderSlotEmail('ticket_received', { userId, extra: { eventName, giverName, paid, refundName, stripeOriginal, stripeTransfer, link } });
   return deliver(transporter, from, to, rendered);
 }
 
