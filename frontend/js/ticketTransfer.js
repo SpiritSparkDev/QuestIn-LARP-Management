@@ -49,6 +49,9 @@ async function copy(input, button) {
 // ---- Give ----
 
 let giving = null;
+const refundRadios = () => [...document.querySelectorAll('input[name="ticket-refund-to"]')];
+const refundChoice = () => refundRadios().find((r) => r.checked).value;
+const setRefundChoice = (value) => refundRadios().forEach((r) => { r.checked = r.value === value; });
 
 function renderGive(transfer) {
   el('ticket-give-create').hidden = Boolean(transfer);
@@ -56,6 +59,7 @@ function renderGive(transfer) {
   el('ticket-give-revoke').hidden = !transfer;
   el('ticket-give-native').hidden = !transfer || !navigator.share;
   if (!transfer) return;
+  setRefundChoice(transfer.refundTo);
   el('ticket-give-code').value = transfer.code;
   el('ticket-give-link').value = transfer.url;
 }
@@ -66,6 +70,11 @@ export async function openGiveDialog(event, registration, extraWarning = '') {
   el('ticket-give-money').textContent = registration.paidAt
     ? 'Das Ticket ist bezahlt und bleibt es auch nach der Weitergabe. Wie du dein Geld zurückbekommst, klärt ihr direkt untereinander.'
     : 'Das Ticket ist noch nicht bezahlt. Der offene Betrag geht mit dem Ticket auf die andere Person über.';
+  // Promised to someone else in an earlier handover: nothing left to choose, but say so.
+  const promised = registration.paidAt && registration.refundRecipientName;
+  if (promised) el('ticket-give-money').textContent += ` Eine mögliche Erstattung der Orga geht weiterhin an ${promised}, das wurde bei einer früheren Weitergabe festgelegt.`;
+  el('ticket-give-refund').hidden = !registration.paidAt || !(registration.amountDueCents > 0) || Boolean(promised);
+  setRefundChoice('giver');
   el('ticket-give-warning').textContent = extraWarning;
   el('ticket-give-warning').hidden = !extraWarning;
   try {
@@ -79,8 +88,10 @@ export async function openGiveDialog(event, registration, extraWarning = '') {
 // ---- Take over ----
 
 let onTaken = async () => {};
+let shown = null;
 
 function showRedeemStep(preview) {
+  shown = preview;
   el('ticket-redeem-enter').hidden = Boolean(preview);
   el('ticket-redeem-preview').hidden = !preview;
   el('ticket-redeem-check').hidden = Boolean(preview);
@@ -96,6 +107,7 @@ function previewHtml(p) {
   const rows = [
     ['Event', `${p.eventName} (${d}.${m}.${y})`], ['Von', p.giverName], ['Teilnahme als', ROLE_LABELS[p.conRole] ?? p.conRole],
     ['Status', statusLabel(p.status, p.conPayer)], ['Zahlung', payment],
+    ...(p.refund ? [['Mögliche Erstattung', p.refund.to === 'receiver' ? 'geht an dich' : `geht an ${p.refund.name}`]] : []),
     ...(p.extras.length ? [['Extras', p.extras.map((e) => `${e.quantity}× ${e.name}`).join(', ')]] : []),
     ...(p.lodgingName ? [['Unterkunft', p.lodgingName]] : []),
   ];
@@ -133,11 +145,22 @@ export function initTicketTransfer({ onChanged }) {
   el('ticket-give-close').addEventListener('click', () => el('ticket-give-dialog').close());
   el('ticket-give-create').addEventListener('click', async () => {
     try {
-      renderGive((await api.post(`/events/${giving.id}/ticket-transfer`, {})).transfer);
+      renderGive((await api.post(`/events/${giving.id}/ticket-transfer`, { refundTo: refundChoice() })).transfer);
     } catch (err) {
       notify(err.message, 'error');
     }
   });
+  refundRadios().forEach((radio) => radio.addEventListener('change', async () => {
+    // Without a code yet the choice is sent along when it is made.
+    if (el('ticket-give-share').hidden) return;
+    try {
+      renderGive((await api.post(`/events/${giving.id}/ticket-transfer`, { refundTo: radio.value })).transfer);
+      notify('Gespeichert.', 'success');
+    } catch (err) {
+      setRefundChoice(radio.value === 'giver' ? 'receiver' : 'giver');
+      notify(err.message, 'error');
+    }
+  }));
   el('ticket-give-revoke').addEventListener('click', async () => {
     try {
       await api.delete(`/events/${giving.id}/ticket-transfer`);
@@ -165,12 +188,13 @@ export function initTicketTransfer({ onChanged }) {
     }
     el('ticket-redeem-confirm').disabled = true;
     try {
-      const { eventName } = await api.post('/ticket-transfers/redeem', { code: el('ticket-redeem-code').value, waiverAccepted: el('ticket-redeem-waiver-checkbox').checked });
+      const { eventName } = await api.post('/ticket-transfers/redeem', { code: el('ticket-redeem-code').value, waiverAccepted: el('ticket-redeem-waiver-checkbox').checked, refundTo: shown.refund?.to });
       el('ticket-redeem-dialog').close();
       notify(`Das Ticket für „${eventName}“ gehört jetzt dir. Bitte prüfe deine Angaben zur Anmeldung.`, 'success');
       await onTaken();
     } catch (err) {
       notify(err.message, 'error');
+      if (err.body?.code === 'TERMS_CHANGED') await checkCode();
     } finally {
       el('ticket-redeem-confirm').disabled = false;
     }

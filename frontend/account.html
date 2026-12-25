@@ -52,6 +52,12 @@
           <h3>Ticket weitergeben</h3>
           <p class="lede" id="ticket-give-lede"></p>
           <p class="sub" id="ticket-give-money"></p>
+          <fieldset id="ticket-give-refund" class="ticket-refund" hidden>
+            <legend>Falls die Orga den Preis später erstattet, geht das Geld an:</legend>
+            <label class="checkbox-row"><input type="radio" name="ticket-refund-to" value="giver" checked> mich</label>
+            <label class="checkbox-row"><input type="radio" name="ticket-refund-to" value="receiver"> die Person, die das Ticket übernimmt</label>
+            <p class="sub">Die andere Person sieht deine Auswahl, bevor sie das Ticket übernimmt.</p>
+          </fieldset>
           <p class="notice-warn" id="ticket-give-warning" hidden></p>
           <div id="ticket-give-share" hidden>
             <div class="ticket-code-row"><div><input id="ticket-give-code" type="text" readonly><label for="ticket-give-code">Code</label></div><button type="button" id="ticket-give-code-copy" class="btn-secondary">Kopieren</button></div>
@@ -601,6 +607,7 @@
                 <p class="sub" id="active-registration-as"></p>
                 <p class="sub" id="active-registration-extras" style="display:none;"></p>
                 <p class="sub" id="active-registration-lodging" style="display:none;"></p>
+                <p class="sub" id="active-registration-refund" hidden></p>
                 <p>
                   <span class="status-pill" id="active-registration-status"></span>
                   <span class="tag" id="active-registration-nsc-badge" style="display:none;"></span>
@@ -3000,6 +3007,9 @@
       extrasEl.textContent = extrasText ? `Extras: ${extrasText} (${formatCents(registration.extrasCents ?? 0)})` : "";
       extrasEl.style.display = extrasText ? "" : "none";
 
+      const refundEl = document.getElementById("active-registration-refund");
+      refundEl.hidden = !registration.refundRecipientName || !registration.paidAt;
+      refundEl.textContent = `Übernommenes Ticket: Eine mögliche Erstattung geht an ${registration.refundRecipientName}.`;
       const lodgingEl = document.getElementById("active-registration-lodging");
       const lodgingBtn = document.getElementById("active-registration-lodging-btn");
       lodgingEl.style.display = "none";

@@ -124,7 +124,7 @@ export default {
       { label: 'Kleine Symbol-Buttons in der Zeile', text: 'Damit jede Person eine schlanke Zeile bleibt, sind die Aktionen Symbole mit Tooltip: Haken = als bezahlt markieren, Pfeil zurück = Zahlung zurücksetzen, Münzen-Pfeile = erstatten, Person mit Zahnrad = Rolle ändern, durchgestrichene Glocke = Überweisungsmeldung zurücksetzen.' },
       { label: 'Als bezahlt markieren', text: 'Bucht die Zahlung manuell als erhalten, z. B. bei Barzahlung oder Überweisung.' },
       { label: 'Zurücksetzen (Zahlung)', text: 'Setzt eine bezahlte Anmeldung wieder auf unbezahlt.' },
-      { label: 'Erstatten', text: 'Fragt nach dem Betrag (vorbelegt mit dem vollen Betrag) und bucht nach Bestätigung eine Erstattung. Danach steht „Vollständig erstattet“ oder „Teilerstattet“ mit Betrag.' },
+      { label: 'Erstatten', text: 'Fragt nach dem Betrag (vorbelegt mit dem vollen Betrag) und bucht nach Bestätigung eine Erstattung. Danach steht „Vollständig erstattet“ oder „Teilerstattet“ mit Betrag. Wurde das Ticket weitergegeben, steht in den Details, an wen die Erstattung geht und wer bezahlt hat. Sind das zwei verschiedene Personen, erstattet QuestIn nicht über Stripe (das Geld ginge an die zahlende Person zurück): Du überweist selbst und buchst die Erstattung danach.' },
       { label: 'Spalte Status', text: 'Aktueller Status der Anmeldung, siehe unten. Bei Con-Zahlern steht „, Con-Zahler“ dahinter.' },
       { label: 'Status Warteliste', text: 'Die Person steht auf der Warteliste, weil die harte Obergrenze erreicht ist. Kein Platz, kein Check-In.' },
       { label: 'Status Angemeldet', text: 'Die Person ist angemeldet, aber noch nicht bezahlt. Einchecken geht nur bei Con-Zahlern, die vor Ort zahlen.' },

@@ -104,6 +104,7 @@ const SLOT_DEFINITIONS = [
     extraFields: [
       { key: 'eventName', label: 'Eventname', example: 'Beispiel-Con' },
       { key: 'receiverName', label: 'Name der Person, die das Ticket übernommen hat', example: 'Erika Musterfrau' },
+      { key: 'refundName', label: 'Wer eine mögliche Erstattung bekommt (leer, wenn nichts bezahlt ist; für {{#if refundName}})', example: 'Max Mustermann' },
     ],
   },
   {
@@ -117,6 +118,7 @@ const SLOT_DEFINITIONS = [
       { key: 'eventName', label: 'Eventname', example: 'Beispiel-Con' },
       { key: 'giverName', label: 'Name der Person, die das Ticket abgegeben hat', example: 'Max Mustermann' },
       { key: 'paid', label: 'Wahr, wenn das Ticket schon bezahlt ist (für {{#if paid}})', example: 'true' },
+      { key: 'refundName', label: 'Wer eine mögliche Erstattung bekommt (leer, wenn nichts bezahlt ist; für {{#if refundName}})', example: 'Max Mustermann' },
       { key: 'link', label: 'Link zur Anmeldung', required: true, example: '/account.html#anmelden' },
     ],
   },
@@ -298,12 +300,12 @@ const DEFAULT_TEXTS = {
   ticket_given: {
     subject: 'Dein Ticket wurde übernommen: {{eventName}}',
     body: '{{receiverName}} hat dein Ticket für "{{eventName}}" übernommen. Du bist damit nicht mehr angemeldet. '
-      + 'Den Ausgleich des Ticketpreises klärt ihr direkt untereinander.',
+      + 'Den Ausgleich des Ticketpreises klärt ihr direkt untereinander.{{#if refundName}} Sollte die Orga den Preis später erstatten, geht das Geld an {{refundName}}.{{/if}}',
   },
   ticket_received: {
     subject: 'Du hast ein Ticket übernommen: {{eventName}}',
     body: 'Du hast das Ticket von {{giverName}} für "{{eventName}}" übernommen. '
-      + '{{#if paid}}Es ist bereits bezahlt. Den Ausgleich des Ticketpreises klärt ihr direkt untereinander.{{else}}Es ist noch nicht bezahlt.{{/if}}'
+      + '{{#if paid}}Es ist bereits bezahlt. Den Ausgleich des Ticketpreises klärt ihr direkt untereinander.{{else}}Es ist noch nicht bezahlt.{{/if}}{{#if refundName}} Sollte die Orga den Preis später erstatten, geht das Geld an {{refundName}}.{{/if}}'
       + ' Bitte prüfe deine Angaben und trage, falls nötig, deinen Charakter nach: {{link}}',
   },
   guest_ticket: {

@@ -777,6 +777,9 @@ function paymentSortKey(p) {
 
 const detailAction = (attrs, icon, label) => `<button type="button" class="btn-ghost btn-sm detail-action" ${attrs}><span class="material-symbols-outlined" aria-hidden="true">${icon}</span>${label}</button>`;
 
+// After a Ticketweitergabe: who gets a refund and who paid (empty for everyone else).
+const refundNote = (p) => (p.refundRecipientName || p.paidByName ? `an ${p.refundRecipientName ?? p.name}${p.paymentMethod ? ` (bezahlt hat ${p.paidByName ?? p.name})` : ''}` : '');
+
 function renderPaymentActions(p) {
   if (!p.userId || p.amountDueCents == null) return '';
   const id = escapeHtml(p.userId);
@@ -796,6 +799,7 @@ function renderRowDetail(p, open) {
       ${renderAmountFields(p)}
       ${lodgingEnabled ? detailField('Unterkunft', renderLodgingCell(p)) : ''}
       ${detailField('Extras', escapeHtml(p.extrasText ?? ''))}
+      ${p.paidAt && refundNote(p) ? detailField('Erstattung', escapeHtml(refundNote(p))) : ''}
       ${detailField('Status', renderOverrideCell(p))}
       ${detailField('Angemeldet am', registered)}
     </div>
@@ -1161,7 +1165,8 @@ async function setPaymentStatus(eventId, userId, markPaid) {
 async function refundPayment(eventId, userId) {
   const p = participantsById.get(userId);
   const fullAmount = ((p?.amountDueCents ?? 0) / 100).toFixed(2);
-  const input = prompt(`Zu erstattender Betrag in €:`, fullAmount);
+  const note = p ? refundNote(p) : '';
+  const input = prompt(`${note ? `Ticketweitergabe: Erstattung ${note}.\n\n` : ''}Zu erstattender Betrag in €:`, fullAmount);
   if (input === null) return;
   const amountCents = Math.round(Number(input.replace(',', '.')) * 100);
   if (!Number.isInteger(amountCents) || amountCents <= 0) {
@@ -1170,7 +1175,12 @@ async function refundPayment(eventId, userId) {
   }
   if (!confirm(`${(amountCents / 100).toFixed(2)} € wirklich erstatten?`)) return;
   try {
-    await api.post(`/events/${eventId}/registrations/${userId}/refund`, { amountCents });
+    try {
+      await api.post(`/events/${eventId}/registrations/${userId}/refund`, { amountCents });
+    } catch (err) {
+      if (err.body?.code !== 'REFUND_RECIPIENT' || !confirm(`${err.message}\n\nHast du das Geld schon überwiesen? Dann wird die Erstattung jetzt nur gebucht, ohne Stripe.`)) throw err;
+      await api.post(`/events/${eventId}/registrations/${userId}/refund`, { amountCents, manual: true });
+    }
     notify('Erstattung gebucht.', 'success');
     await loadParticipants(eventId);
   } catch (err) {

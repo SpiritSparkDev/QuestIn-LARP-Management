@@ -653,7 +653,8 @@ export async function setConRole(eventId, userId, conRole, characterId, nscAvail
 // review it -- refunds are handled manually. Returns { manualReview }.
 export async function unregisterFromEvent(userId, eventId) {
   const { rows: existingRows } = await query(
-    'SELECT status, paid_at, amount_due_cents FROM registrations WHERE user_id = $1 AND event_id = $2',
+    `SELECT r.status, r.paid_at, r.amount_due_cents, u.first_name AS refund_first_name, u.last_name AS refund_last_name, u.nickname AS refund_nickname
+     FROM registrations r LEFT JOIN users u ON u.id = r.refund_user_id WHERE r.user_id = $1 AND r.event_id = $2`,
     [userId, eventId]
   );
   const previousStatus = existingRows[0]?.status;
@@ -693,7 +694,8 @@ function notifyWithdrawn(userId, eventId, reg) {
       const event = await getEvent(eventId);
       const { rows } = await query('SELECT first_name, last_name, nickname FROM users WHERE id = $1', [userId]);
       const userName = displayName({ firstName: rows[0]?.first_name, lastName: rows[0]?.last_name, nickname: rows[0]?.nickname });
-      const paymentInfo = reg.paid_at ? 'Die Anmeldung war bereits bezahlt.' : 'Die Anmeldung war noch nicht als bezahlt markiert.';
+      const refundName = prefixedName(reg, 'refund_');
+      const paymentInfo = reg.paid_at ? `Die Anmeldung war bereits bezahlt.${refundName ? ` Eine Erstattung geht laut Ticketweitergabe an ${refundName}.` : ''}` : 'Die Anmeldung war noch nicht als bezahlt markiert.';
       const transport = await getTransporterAndFrom();
       for (const to of await resolveOtFieldsChangeRecipients(eventId)) {
         await sendRegistrationWithdrawnOrgaEmail(to, { userName, eventName: event?.name ?? 'Unbekanntes Event', paymentInfo }, transport);
@@ -776,6 +778,12 @@ function extrasText(catalog, booked) {
     .join(', ');
 }
 
+// Name from joined columns (`<prefix>first_name` …), null when the join found nobody.
+function prefixedName(row, prefix) {
+  const [firstName, lastName, nickname] = ['first_name', 'last_name', 'nickname'].map((c) => row[prefix + c]);
+  return firstName == null && lastName == null && nickname == null ? null : displayName({ firstName, lastName, nickname });
+}
+
 export async function listParticipantsForEvent(eventId, { schema = [], viewer } = {}) {
   const eventExtras = (await getEvent(eventId))?.extras ?? [];
   const otKeys = (viewer?.group?.accountFields ?? []).filter((key) => key !== 'group');
@@ -784,6 +792,8 @@ export async function listParticipantsForEvent(eventId, { schema = [], viewer } 
     `SELECT r.user_id, u.first_name, u.last_name, u.nickname, r.status, r.con_role, r.nsc_available, r.nsc_character_id, r.nsc_data AS reg_nsc_data, rc.nsc_data AS char_nsc_data, r.flags, r.created_at, r.checked_in_at, r.checked_out_at,
             r.amount_due_cents, r.paid_at, r.transfer_notified_at, r.con_payer, r.price_group, r.price_tier, r.discount_cents, r.extras, r.extras_cents, r.lodging_id, r.lodging_details, lodging.name AS lodging_name, latest_payment.method AS payment_method,
             latest_payment.refund_amount_cents, latest_payment.refunded_at,
+            refund_user.first_name AS refund_first_name, refund_user.last_name AS refund_last_name, refund_user.nickname AS refund_nickname,
+            latest_payment.payer_first_name, latest_payment.payer_last_name, latest_payment.payer_nickname,
             r.waiver_version_accepted, r.waiver_accepted_at,
             u.account_data_enc, r.registration_data_enc,
             u.is_child, guardian.first_name AS guardian_first_name, guardian.last_name AS guardian_last_name, guardian.nickname AS guardian_nickname
@@ -792,8 +802,10 @@ export async function listParticipantsForEvent(eventId, { schema = [], viewer } 
      LEFT JOIN users guardian ON guardian.id = u.managed_by_user_id
      LEFT JOIN characters rc ON rc.id = r.character_id
      LEFT JOIN event_lodgings lodging ON lodging.id = r.lodging_id
+     LEFT JOIN users refund_user ON refund_user.id = r.refund_user_id
      LEFT JOIN LATERAL (
-       SELECT method, refund_amount_cents, refunded_at FROM payments p
+       SELECT method, refund_amount_cents, refunded_at, payer.first_name AS payer_first_name, payer.last_name AS payer_last_name, payer.nickname AS payer_nickname
+       FROM payments p LEFT JOIN users payer ON payer.id = p.paid_by_user_id
        WHERE p.event_id = r.event_id AND p.user_id = r.user_id
        ORDER BY p.created_at DESC LIMIT 1
      ) latest_payment ON true
@@ -875,6 +887,9 @@ export async function listParticipantsForEvent(eventId, { schema = [], viewer } 
       paymentMethod: r.payment_method,
       refundAmountCents: r.refund_amount_cents,
       refundedAt: r.refunded_at,
+      // Only set after a Ticketweitergabe: who gets a refund / who paid, when that isn't this person.
+      refundRecipientName: prefixedName(r, 'refund_'),
+      paidByName: prefixedName(r, 'payer_'),
       waiverVersionAccepted: r.waiver_version_accepted,
       waiverAcceptedAt: r.waiver_accepted_at,
       // Add-on "Kinder": a child and the parent/guardian who manages them.
@@ -952,12 +967,14 @@ export async function listRegistrationsForUser(userId) {
   const { rows } = await query(
     `SELECT r.event_id, e.name AS event_name, e.code AS event_code, u.first_name AS user_first_name, u.last_name AS user_last_name, e.event_date, r.status, r.con_role, r.character_id, r.nsc_available, r.nsc_character_id, r.nsc_data AS reg_nsc_data, c.nsc_data AS char_nsc_data, r.flags, r.checked_in_at, r.checked_out_at,
             r.amount_due_cents, r.paid_at, r.transfer_notified_at, r.price_group, r.price_tier, r.waiver_version_accepted, r.waiver_accepted_at, r.extras, r.extras_cents, r.lodging_id, r.lodging_cents, r.lodging_details, lodging.name AS lodging_name,
-            r.registration_data_enc, r.con_payer, c.name AS character_name, nc.name AS nsc_character_name
+            r.registration_data_enc, r.con_payer, c.name AS character_name, nc.name AS nsc_character_name,
+            ru.first_name AS refund_first_name, ru.last_name AS refund_last_name, ru.nickname AS refund_nickname
      FROM registrations r
      JOIN events e ON e.id = r.event_id
      JOIN users u ON u.id = r.user_id
      LEFT JOIN characters c ON c.id = r.character_id
      LEFT JOIN characters nc ON nc.id = r.nsc_character_id
+     LEFT JOIN users ru ON ru.id = r.refund_user_id
      LEFT JOIN event_lodgings lodging ON lodging.id = r.lodging_id
      WHERE r.user_id = $1
      ORDER BY e.event_date`,
@@ -983,6 +1000,7 @@ export async function listRegistrationsForUser(userId) {
     paidAt: r.paid_at,
     transferNotifiedAt: r.transfer_notified_at,
     conPayer: r.con_payer,
+    refundRecipientName: prefixedName(r, 'refund_'),
     priceGroup: r.price_group,
     priceTier: r.price_tier,
     extras: r.extras,

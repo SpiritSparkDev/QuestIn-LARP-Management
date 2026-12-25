@@ -5999,3 +5999,7 @@ select.status-select {
 .ticket-summary { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; margin: 0 0 12px; }
 .ticket-summary dt { color: var(--on-surface-variant); }
 .ticket-summary dd { margin: 0; font-weight: 600; }
+.ticket-refund { border: 1px solid var(--outline-variant); border-radius: 8px; padding: 10px 14px; margin: 12px 0; }
+.ticket-refund legend { font-size: 14px; padding: 0 6px; }
+.ticket-refund label { display: flex; align-items: center; gap: 10px; margin: 8px 0; text-transform: none; letter-spacing: normal; font-size: 14px; }
+.ticket-refund input[type="radio"] { width: auto; margin: 0; flex: none; }

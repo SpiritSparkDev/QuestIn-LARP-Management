@@ -123,7 +123,7 @@ export async function markPaidManually(eventId, userId, confirmedByUserId) {
 
 export async function markUnpaid(eventId, userId) {
   const { rows } = await query(
-    `UPDATE registrations SET paid_at = NULL WHERE event_id = $1 AND user_id = $2
+    `UPDATE registrations SET paid_at = NULL, refund_user_id = NULL WHERE event_id = $1 AND user_id = $2
      RETURNING user_id, event_id, amount_due_cents, paid_at`,
     [eventId, userId]
   );

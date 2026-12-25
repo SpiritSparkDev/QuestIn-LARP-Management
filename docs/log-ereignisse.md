@@ -21,7 +21,7 @@ Protokolliert werden Ereignisse, die jemand später nachvollziehen will (Anlegen
 | `registration.cancelled` | Abmeldung durch die Person selbst oder Storno durch Orga |
 | `registration.admin_create` | Anmeldung durch Orga für ein Mitglied angelegt |
 | `registration.character_changed` | Charakter einer Anmeldung getauscht/nachgereicht |
-| `registration.transferred` | Ticket per Code an ein anderes Konto weitergegeben (Akteur = neue Person, Betroffene = abgebende Person; mit Zahlungsstand) |
+| `registration.transferred` | Ticket per Code an ein anderes Konto weitergegeben (Akteur = neue Person, Betroffene = abgebende Person; mit Zahlungsstand und festgelegtem Empfänger einer Erstattung) |
 | `registration.lock_changed` | Anmeldesperre eines Events geändert |
 | `checkin.confirm` | Angaben beim Check-in bestätigt/korrigiert |
 | `payment.received` | Zahlung eingegangen (Stripe, manuell als bezahlt markiert, Tavernen-Online-Aufladung) |

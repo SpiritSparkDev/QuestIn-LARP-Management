@@ -51,22 +51,35 @@ async function loadEvent(run, eventId, { lock = false } = {}) {
 async function loadRegistration(run, eventId, userId, { lock = false } = {}) {
   const { rows } = await run(
     `SELECT r.*, u.is_child, u.first_name, u.last_name, u.nickname, l.name AS lodging_name,
+            ru.first_name AS refund_first_name, ru.last_name AS refund_last_name, ru.nickname AS refund_nickname,
             EXISTS (SELECT 1 FROM payments p WHERE p.user_id = r.user_id AND p.event_id = r.event_id AND p.refunded_at IS NULL) AS has_open_payment,
             COALESCE((SELECT p.refund_amount_cents >= p.amount_cents FROM payments p
                       WHERE p.user_id = r.user_id AND p.event_id = r.event_id ORDER BY p.created_at DESC LIMIT 1), false) AS fully_refunded
      FROM registrations r JOIN users u ON u.id = r.user_id LEFT JOIN event_lodgings l ON l.id = r.lodging_id
+     LEFT JOIN users ru ON ru.id = r.refund_user_id
      WHERE r.event_id = $1 AND r.user_id = $2${lock ? ' FOR UPDATE OF r' : ''}`, [eventId, userId]);
   return rows[0] ?? null;
+}
+
+const personName = (row, prefix = '') => displayName({ firstName: row[`${prefix}first_name`], lastName: row[`${prefix}last_name`], nickname: row[`${prefix}nickname`] });
+
+// Who gets a possible refund once the ticket has changed hands: { to, userId, name }, or null when nothing was paid.
+// The giver decides, unless an earlier handover already promised it to somebody else.
+function refundTerms(ticket, transfer, receiverId) {
+  if (!ticket.paid_at || !(ticket.amount_due_cents > 0)) return null;
+  const userId = ticket.refund_user_id ?? (transfer.refund_to === 'receiver' ? receiverId : ticket.user_id);
+  if (userId === receiverId) return { to: 'receiver', userId, name: null };
+  return userId === ticket.user_id ? { to: 'giver', userId, name: personName(ticket) } : { to: 'other', userId, name: personName(ticket, 'refund_') };
 }
 
 async function toShare(row) {
   if (!row) return null;
   const code = formatCode(row.code);
-  return { code, url: `${await baseUrl()}/account.html?ticket=${code}#anmelden`, createdAt: row.created_at };
+  return { code, url: `${await baseUrl()}/account.html?ticket=${code}#anmelden`, refundTo: row.refund_to, createdAt: row.created_at };
 }
 
 // A code only counts for the registration it was made for: signing off and on again leaves an old code dead.
-const OPEN_CODE_SQL = `SELECT t.id, t.event_id, t.from_user_id, t.code, t.created_at FROM ticket_transfers t
+const OPEN_CODE_SQL = `SELECT t.id, t.event_id, t.from_user_id, t.code, t.refund_to, t.created_at FROM ticket_transfers t
   JOIN registrations r ON r.event_id = t.event_id AND r.user_id = t.from_user_id AND r.created_at <= t.created_at
   WHERE t.redeemed_at IS NULL`;
 
@@ -76,20 +89,25 @@ export async function getOpenTransfer(eventId, userId) {
   return toShare(rows[0]);
 }
 
-// Returns the open code of this ticket, or makes one.
-export async function createTransfer(eventId, userId) {
+// Returns the open code of this ticket, or makes one. `refundTo` ('giver' / 'receiver') is stored with it and can
+// be changed the same way while the code is open.
+export async function createTransfer(eventId, userId, refundTo) {
+  if (refundTo !== undefined && !['giver', 'receiver'].includes(refundTo)) throw fail('INVALID', 'refundTo must be giver or receiver');
   const settings = await getAppSettings();
   const row = await withTransaction(async (client) => {
     const run = client.query.bind(client);
     await assertEventOpen(await loadEvent(run, eventId, { lock: true }), settings);
     assertTransferable(await loadRegistration(run, eventId, userId, { lock: true }), settings);
     const { rows: open } = await run(`${OPEN_CODE_SQL} AND t.event_id = $1 AND t.from_user_id = $2`, [eventId, userId]);
-    if (open[0]) return open[0];
+    if (open[0]) {
+      const { rows } = await run('UPDATE ticket_transfers SET refund_to = COALESCE($2, refund_to) WHERE id = $1 RETURNING code, refund_to, created_at', [open[0].id, refundTo ?? null]);
+      return rows[0];
+    }
     await run('DELETE FROM ticket_transfers WHERE event_id = $1 AND from_user_id = $2 AND redeemed_at IS NULL', [eventId, userId]);
     const code = Array.from(crypto.randomBytes(CODE_LENGTH), (b) => CODE_ALPHABET[b % CODE_ALPHABET.length]).join('');
     const { rows } = await run(
-      'INSERT INTO ticket_transfers (event_id, from_user_id, code) VALUES ($1, $2, $3) RETURNING code, created_at',
-      [eventId, userId, code]);
+      'INSERT INTO ticket_transfers (event_id, from_user_id, code, refund_to) VALUES ($1, $2, $3, $4) RETURNING code, refund_to, created_at',
+      [eventId, userId, code, refundTo ?? 'giver']);
     return rows[0];
   });
   return toShare(row);
@@ -144,19 +162,20 @@ async function loadHandover(run, rawCode, userId, { lock = false } = {}) {
     }
   }
   const needsWaiver = Boolean(settings.waiverText) && own?.waiver_version_accepted !== settings.waiverVersion;
-  return { transfer, event, ticket, own, settings, needsWaiver, amountDueCents: amountForReceiver(event, ticket, own?.flags ?? []) };
+  return { transfer, event, ticket, own, settings, needsWaiver, refund: refundTerms(ticket, transfer, userId), amountDueCents: amountForReceiver(event, ticket, own?.flags ?? []) };
 }
 
 export async function previewTransfer(code, userId) {
-  const { event, ticket, own, settings, needsWaiver, amountDueCents } = await loadHandover(query, code, userId);
+  const { event, ticket, own, settings, needsWaiver, refund, amountDueCents } = await loadHandover(query, code, userId);
   return {
     eventId: event.id,
     eventName: event.name,
     eventDate: event.event_date,
-    giverName: displayName({ firstName: ticket.first_name, lastName: ticket.last_name, nickname: ticket.nickname }),
+    giverName: personName(ticket),
     conRole: ticket.con_role,
     status: ticket.status,
     paid: Boolean(ticket.paid_at),
+    refund: refund && { to: refund.to, name: refund.name },
     conPayer: ticket.con_payer,
     amountDueCents,
     extras: Object.entries(ticket.extras ?? {}).map(([id, quantity]) => ({ quantity, name: event.extras?.find((e) => e.id === id)?.name ?? 'Extra' })),
@@ -170,11 +189,13 @@ export async function previewTransfer(code, userId) {
 // Moves the ticket: place, status, role, price, booked extras/lodging and payments go to the receiver.
 // Personal things (character, answers, Sonderrollen, NSC dialog) never do; the receiver keeps their own
 // from an open registration they already had, which this ticket replaces.
-export async function redeemTransfer(code, userId, { waiverAccepted = false } = {}) {
+export async function redeemTransfer(code, userId, { waiverAccepted = false, refundTo } = {}) {
   const result = await withTransaction(async (client) => {
     const run = client.query.bind(client);
-    const { transfer, event, ticket, own, settings, needsWaiver, amountDueCents } = await loadHandover(run, code, userId, { lock: true });
+    const { transfer, event, ticket, own, settings, needsWaiver, refund, amountDueCents } = await loadHandover(run, code, userId, { lock: true });
     if (needsWaiver && waiverAccepted !== true) throw fail('WAIVER_REQUIRED', 'Bitte stimme den AGB und der Einverständniserklärung zu.');
+    // The receiver agrees to what the preview showed; the giver may have changed it (or paid) since.
+    if (refund && refundTo !== refund.to) throw fail('TERMS_CHANGED', 'Die Angaben zum Ticket haben sich geändert. Bitte prüfe sie noch einmal.');
     const giverId = transfer.from_user_id;
 
     if (!own) {
@@ -196,21 +217,22 @@ export async function redeemTransfer(code, userId, { waiverAccepted = false } = 
          payment_token = NULL, payment_token_expires_at = NULL, unpaid_reminders_sent = 0, deadline_mail_for = NULL,
          checked_in_at = NULL, checked_out_at = NULL,
          waiver_version_accepted = CASE WHEN $5::boolean THEN $6::int ELSE mine.waiver_version_accepted END,
-         waiver_accepted_at = CASE WHEN $5::boolean THEN now() ELSE mine.waiver_accepted_at END
+         waiver_accepted_at = CASE WHEN $5::boolean THEN now() ELSE mine.waiver_accepted_at END,
+         refund_user_id = $7
        FROM registrations t
        WHERE mine.event_id = $1 AND mine.user_id = $2 AND t.event_id = $1 AND t.user_id = $3`,
-      [event.id, userId, giverId, amountDueCents, needsWaiver, settings.waiverVersion]);
-    await run('UPDATE payments SET user_id = $2 WHERE event_id = $1 AND user_id = $3', [event.id, userId, giverId]);
+      [event.id, userId, giverId, amountDueCents, needsWaiver, settings.waiverVersion, refund && refund.userId !== userId ? refund.userId : null]);
+    await run('UPDATE payments SET user_id = $2, paid_by_user_id = NULLIF(COALESCE(paid_by_user_id, user_id), $2) WHERE event_id = $1 AND user_id = $3', [event.id, userId, giverId]);
     await run('DELETE FROM registrations WHERE event_id = $1 AND user_id = $2', [event.id, giverId]);
     // A code the receiver had made for their old registration must not give away the ticket they just got.
     await run('DELETE FROM ticket_transfers WHERE event_id = $1 AND from_user_id = $2 AND redeemed_at IS NULL', [event.id, userId]);
     await run('UPDATE ticket_transfers SET code = NULL, to_user_id = $2, redeemed_at = now() WHERE id = $1', [transfer.id, userId]);
     return {
       eventId: event.id, eventName: event.name, giverId, conRole: ticket.con_role, status: ticket.status,
-      paid: Boolean(ticket.paid_at), freedPlace: COUNTED_STATUSES.includes(own?.status),
+      paid: Boolean(ticket.paid_at), refund, freedPlace: COUNTED_STATUSES.includes(own?.status),
     };
   });
-  await logAudit({ actorId: userId, action: 'registration.transferred', subjectUserId: result.giverId, details: { eventId: result.eventId, eventName: result.eventName, toUserId: userId, paid: result.paid } });
+  await logAudit({ actorId: userId, action: 'registration.transferred', subjectUserId: result.giverId, details: { eventId: result.eventId, eventName: result.eventName, toUserId: userId, paid: result.paid, ...(result.refund ? { refundTo: result.refund.to, refundUserId: result.refund.userId, refundName: result.refund.name } : {}) } });
   notifyTransferred(result, userId);
   // The receiver's own open registration had a place of its own, which is free now.
   if (result.freedPlace) await maybePromoteFromWaitlist(result.eventId);
@@ -218,16 +240,17 @@ export async function redeemTransfer(code, userId, { waiverAccepted = false } = 
 }
 
 // Fire-and-forget like the other registration mails; never throws.
-function notifyTransferred({ eventName, giverId, paid }, receiverId) {
+function notifyTransferred({ eventName, giverId, paid, refund }, receiverId) {
   (async () => {
     try {
       const { rows } = await query('SELECT id, email, first_name, last_name, nickname FROM users WHERE id = ANY($1::uuid[])', [[giverId, receiverId]]);
       const person = (id) => rows.find((r) => r.id === id);
-      const nameOf = (r) => displayName({ firstName: r?.first_name, lastName: r?.last_name, nickname: r?.nickname });
+      const nameOf = (r) => personName(r ?? {});
       const [giver, receiver] = [person(giverId), person(receiverId)];
+      const refundName = refund ? refund.name ?? nameOf(receiver) : '';
       const transport = await getTransporterAndFrom();
-      if (giver?.email) await sendTicketGivenEmail(giver.email, { eventName, receiverName: nameOf(receiver), userId: giverId }, transport);
-      if (receiver?.email) await sendTicketReceivedEmail(receiver.email, { eventName, giverName: nameOf(giver), paid, userId: receiverId }, transport);
+      if (giver?.email) await sendTicketGivenEmail(giver.email, { eventName, receiverName: nameOf(receiver), refundName, userId: giverId }, transport);
+      if (receiver?.email) await sendTicketReceivedEmail(receiver.email, { eventName, giverName: nameOf(giver), paid, refundName, userId: receiverId }, transport);
     } catch (err) {
       logger.error('failed to send ticket transfer notification', { error: err.message, giverId, receiverId });
     }

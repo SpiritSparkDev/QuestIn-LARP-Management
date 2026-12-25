@@ -6,7 +6,7 @@ import { getOpenTransfer, createTransfer, revokeTransfer, previewTransfer, redee
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const CODE_RATE_LIMIT = { keyPrefix: 'ticket-transfer', maxAttempts: 30, windowMs: 15 * 60 * 1000 };
-const STATUS = { NOT_FOUND: 404, WAIVER_REQUIRED: 400 };
+const STATUS = { NOT_FOUND: 404, WAIVER_REQUIRED: 400, INVALID: 400 };
 
 const withErrors = (handler) => async (ctx) => {
   try {
@@ -22,8 +22,11 @@ const forEvent = (handler) => requireAuth(withErrors(async (ctx) => (
 // The giver's side: only ever the caller's own ticket.
 router.get('/events/:id/ticket-transfer', forEvent(async ({ params, user }) => (
   { status: 200, body: { transfer: await getOpenTransfer(params.id, user.id) } })));
-router.post('/events/:id/ticket-transfer', forEvent(async ({ params, user }) => (
-  { status: 201, body: { transfer: await createTransfer(params.id, user.id) } })));
+router.post('/events/:id/ticket-transfer', forEvent(async ({ req, params, user }) => {
+  const body = await readJsonBody(req);
+  if (body === null) return { status: 400, body: { error: 'invalid JSON' } };
+  return { status: 201, body: { transfer: await createTransfer(params.id, user.id, body.refundTo) } };
+}));
 router.delete('/events/:id/ticket-transfer', forEvent(async ({ params, user }) => (
   { status: 200, body: { revoked: await revokeTransfer(params.id, user.id) } })));
 
@@ -36,5 +39,5 @@ router.post('/ticket-transfers/preview', rateLimit(CODE_RATE_LIMIT)(requireAuth(
 router.post('/ticket-transfers/redeem', rateLimit(CODE_RATE_LIMIT)(requireAuth(withErrors(async ({ req, user }) => {
   const body = await readJsonBody(req);
   if (body === null) return { status: 400, body: { error: 'invalid JSON' } };
-  return { status: 200, body: await redeemTransfer(body.code, user.id, { waiverAccepted: body.waiverAccepted === true }) };
+  return { status: 200, body: await redeemTransfer(body.code, user.id, { waiverAccepted: body.waiverAccepted === true, refundTo: body.refundTo }) };
 }))));

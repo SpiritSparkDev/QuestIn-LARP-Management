@@ -81,7 +81,9 @@ test('a paid ticket moves to a waitlisted person, past the queue, and stays paid
     assert.equal(preview.body.paid, true);
     assert.equal(preview.body.ownRegistration.status, 'waitlisted');
 
-    assert.equal((await api('POST', '/ticket-transfers/redeem', receiver, { code })).status, 200);
+    assert.deepEqual(preview.body.refund, { to: 'giver', name: 'Anna Ticket' });
+    assert.equal((await api('POST', '/ticket-transfers/redeem', receiver, { code })).body.code, 'TERMS_CHANGED', 'the refund terms have to be confirmed');
+    assert.equal((await api('POST', '/ticket-transfers/redeem', receiver, { code, refundTo: 'giver' })).status, 200);
     assert.equal(await registration(eventId, giver), undefined);
     const mine = await registration(eventId, receiver);
     assert.equal(mine.status, 'confirmed');
@@ -92,6 +94,7 @@ test('a paid ticket moves to a waitlisted person, past the queue, and stays paid
     assert.equal((await registration(eventId, queued)).status, 'waitlisted', 'nobody else moves up');
     const { rows: payments } = await query('SELECT user_id FROM payments WHERE event_id = $1', [eventId]);
     assert.deepEqual(payments, [{ user_id: receiver.id }]);
+    assert.equal(mine.refund_user_id, giver.id);
     const { rows: messages } = await query('SELECT 1 FROM nsc_dialog_messages WHERE event_id = $1', [eventId]);
     assert.equal(messages.length, 0, 'the private dialog does not move');
     const { rows: audit } = await query("SELECT actor_id, details FROM audit_log WHERE action = 'registration.transferred' AND subject_user_id = $1", [giver.id]);
@@ -127,7 +130,7 @@ test('the place of the receiver\'s own open registration goes to the waitlist', 
     await makeRegistration(eventId, queued, { status: 'waitlisted' });
     const oldCode = await makeCode(api, eventId, receiver);
     const code = await makeCode(api, eventId, giver);
-    assert.equal((await api('POST', '/ticket-transfers/redeem', receiver, { code })).status, 200);
+    assert.equal((await api('POST', '/ticket-transfers/redeem', receiver, { code, refundTo: 'giver' })).status, 200);
     const mine = await registration(eventId, receiver);
     assert.equal(mine.con_role, 'sc');
     assert.equal(mine.character_id, null, 'the NSC character does not become an SC');
@@ -230,7 +233,7 @@ test('two people redeeming at once: exactly one gets the ticket', async () => {
     const eventId = await makeEvent();
     await makeRegistration(eventId, giver, paid);
     const code = await makeCode(api, eventId, giver);
-    const results = await Promise.all([a, b].map((u) => api('POST', '/ticket-transfers/redeem', u, { code })));
+    const results = await Promise.all([a, b].map((u) => api('POST', '/ticket-transfers/redeem', u, { code, refundTo: 'giver' })));
     assert.deepEqual(results.map((r) => r.status).sort(), [200, 404]);
     const { rows } = await query('SELECT count(*)::int AS n FROM registrations WHERE event_id = $1', [eventId]);
     assert.equal(rows[0].n, 1);
@@ -250,5 +253,50 @@ test('a payment started before the handover finds the new holder', async () => {
     assert.equal(await recordGroupPayment({ groupPaymentId, method: 'sumup', provider: 'sumup', paidCents: 5000, providerReference: `t:${crypto.randomUUID()}` }), true);
     assert.ok((await registration(eventId, third)).paid_at);
     await assert.rejects(recordSuccessfulStripePayment({ eventId, userId: first.id, method: 'sumup', amountCents: 1, providerReference: crypto.randomUUID() }), { code: 'REGISTRATION_NOT_FOUND' });
+  });
+});
+
+test('the giver decides who gets a refund; it is kept over further handovers and binds Stripe refunds', async () => {
+  await withApi(async (api) => {
+    const [a, b, c] = [await makeUser('Anna'), await makeUser('Ben'), await makeUser('Cem')];
+    const staff = await makeUser('Chef');
+    await query("UPDATE users SET group_id = (SELECT id FROM groups WHERE key = 'admin') WHERE id = $1", [staff.id]);
+    const eventId = await makeEvent();
+    await makeRegistration(eventId, a, paid);
+    await query("INSERT INTO payments (user_id, event_id, method, amount_cents, stripe_payment_intent_id) VALUES ($1, $2, 'stripe_card', 9000, 'pi_x')", [a.id, eventId]);
+    const give = (user, refundTo) => api('POST', `/events/${eventId}/ticket-transfer`, user, { refundTo });
+    assert.equal((await give(a, 'nobody')).status, 400);
+    const first = (await give(a, 'giver')).body.transfer;
+    const changed = (await give(a, 'receiver')).body.transfer;
+    assert.equal(changed.code, first.code, 'the choice can change while the code is open');
+    assert.equal(changed.refundTo, 'receiver');
+    assert.equal((await api('POST', '/ticket-transfers/redeem', b, { code: first.code, refundTo: 'giver' })).body.code, 'TERMS_CHANGED');
+    assert.equal((await api('POST', '/ticket-transfers/redeem', b, { code: first.code, refundTo: 'receiver' })).status, 200);
+    assert.equal((await registration(eventId, b)).refund_user_id, null);
+
+    // Ben is owed the refund, Anna paid: no automatic Stripe refund.
+    const refund = (body) => api('POST', `/events/${eventId}/registrations/${b.id}/refund`, staff, body);
+    const refused = await refund({});
+    assert.equal(refused.status, 409);
+    assert.equal(refused.body.code, 'REFUND_RECIPIENT');
+    assert.match(refused.body.error, /Ben/);
+    const listed = (await api('GET', `/events/${eventId}/participants`, staff)).body;
+    const row = (Array.isArray(listed) ? listed : listed.participants).find((p) => p.userId === b.id);
+    assert.equal(row.paidByName, 'Anna Ticket');
+    assert.equal(row.refundRecipientName, null);
+
+    // Ben keeps the refund for himself when he hands the ticket to Cem, and Cem can not give it away.
+    await api('POST', '/ticket-transfers/redeem', c, { code: (await give(b, 'giver')).body.transfer.code, refundTo: 'giver' });
+    assert.equal((await registration(eventId, c)).refund_user_id, b.id);
+    assert.equal((await api('GET', '/registrations', c)).body[0].refundRecipientName, 'Ben Ticket');
+    const back = (await give(c, 'receiver')).body.transfer.code;
+    assert.deepEqual((await api('POST', '/ticket-transfers/preview', a, { code: back })).body.refund, { to: 'other', name: 'Ben Ticket' });
+
+    const manual = await api('POST', `/events/${eventId}/registrations/${c.id}/refund`, staff, { manual: true });
+    assert.equal(manual.status, 200, JSON.stringify(manual.body));
+    const { rows } = await query('SELECT stripe_refund_id, refunded_at, paid_by_user_id FROM payments WHERE event_id = $1', [eventId]);
+    assert.equal(rows[0].stripe_refund_id, null);
+    assert.ok(rows[0].refunded_at);
+    assert.equal(rows[0].paid_by_user_id, a.id);
   });
 });

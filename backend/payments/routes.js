@@ -816,9 +816,13 @@ router.post('/events/:eventId/registrations/:userId/refund', requireAuth(require
   }
 
   const { rows } = await query(
-    `SELECT amount_cents, method, stripe_payment_intent_id FROM payments
-     WHERE event_id = $1 AND user_id = $2 AND refunded_at IS NULL
-     ORDER BY created_at DESC LIMIT 1`,
+    `SELECT p.amount_cents, p.method, p.stripe_payment_intent_id,
+            COALESCE(p.paid_by_user_id, p.user_id) <> COALESCE(r.refund_user_id, r.user_id) AS other_recipient,
+            u.first_name, u.last_name, u.nickname
+     FROM payments p JOIN registrations r ON r.user_id = p.user_id AND r.event_id = p.event_id
+     JOIN users u ON u.id = COALESCE(r.refund_user_id, r.user_id)
+     WHERE p.event_id = $1 AND p.user_id = $2 AND p.refunded_at IS NULL
+     ORDER BY p.created_at DESC LIMIT 1`,
     [params.eventId, params.userId]
   );
   if (rows.length === 0) return { status: 404, body: { error: 'Keine (nicht bereits erstattete) Zahlung gefunden.' } };
@@ -828,12 +832,20 @@ router.post('/events/:eventId/registrations/:userId/refund', requireAuth(require
     return { status: 400, body: { error: 'amountCents darf den bezahlten Betrag nicht übersteigen.' } };
   }
 
-  if (payment.method === 'stripe_bank_transfer') {
+  // After a Ticketweitergabe the refund may be promised to someone other than the payer. Stripe can only pay back
+  // to the original means of payment, so staff send the money themselves and `manual` just books it.
+  const manual = payment.other_recipient && body.manual === true;
+  if (payment.other_recipient && !manual && payment.method.startsWith('stripe_')) {
+    const name = displayName({ firstName: payment.first_name, lastName: payment.last_name, nickname: payment.nickname });
+    return { status: 409, body: { code: 'REFUND_RECIPIENT', error: `Laut Ticketweitergabe geht die Erstattung an ${name}. Über Stripe ginge das Geld aber an die Person zurück, die ursprünglich bezahlt hat. Bitte überweise den Betrag selbst an ${name}.` } };
+  }
+
+  if (!manual && payment.method === 'stripe_bank_transfer') {
     return { status: 409, body: { error: 'Stripe-Banküberweisungen bitte im Stripe-Dashboard erstatten (Kundenguthaben/Banküberweisung), das lässt sich hier nicht automatisch abbilden.' } };
   }
 
   let stripeRefundId = null;
-  if (['stripe_card', 'stripe_paypal', 'stripe_klarna', 'stripe_sepa_debit'].includes(payment.method)) {
+  if (!manual && ['stripe_card', 'stripe_paypal', 'stripe_klarna', 'stripe_sepa_debit'].includes(payment.method)) {
     if (!payment.stripe_payment_intent_id) {
       return {
         status: 409,
